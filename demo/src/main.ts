@@ -132,11 +132,12 @@ let zaur: ZaurHandle | null = null;
 
 /** Ground line: on top of the day strip when it's open, else near the bottom. */
 function zaurFloorY(): number {
-	if (!stripEl.hidden) {
+	if (!stripEl.hidden && document.body.dataset.ui !== "min") {
 		const top = stripEl.getBoundingClientRect().top;
 		if (top > 120) return top - 2;
 	}
-	return window.innerHeight - 8;
+	const inset = getComputedStyle(document.documentElement).getPropertyValue("--floor-inset");
+	return window.innerHeight - Math.max(8, parseFloat(inset) || 0);
 }
 
 function syncZaur(): void {
@@ -150,8 +151,6 @@ function syncZaur(): void {
 		zaur.destroy();
 		zaur = null;
 	}
-	// The chrome lifts clear of his walking lane (see .has-zaur in style.css).
-	document.body.classList.toggle("has-zaur", zaurToggle.checked);
 	localStorage.setItem("zw-zaur", zaurToggle.checked ? "1" : "0");
 }
 
@@ -249,9 +248,55 @@ function backToLive(): void {
 	updateStatus();
 }
 
-liveBtn.addEventListener("click", backToLive);
+liveBtn.addEventListener("click", () => { backToLive(); closeMenu(); });
 
 const tweaksEl = document.querySelector(".tweaks") as HTMLDetailsElement;
+const menuButton = tweaksEl.querySelector("summary")!;
+const speedOptions = document.getElementById("speed-options")!;
+const actionResult = document.getElementById("action-result")!;
+function reportAction(message: string): void {
+	actionResult.textContent = message;
+	actionResult.hidden = false;
+}
+
+function returnToMenu(): void {
+	const section = tweaksEl.querySelector<HTMLDetailsElement>(".section[open]");
+	if (section) {
+		section.open = false;
+		section.querySelector("summary")!.focus();
+	}
+}
+
+tweaksEl.addEventListener("toggle", () => {
+	if (!tweaksEl.open) {
+		for (const section of tweaksEl.querySelectorAll("details")) section.open = false;
+		actionResult.hidden = true;
+	}
+});
+
+function closeMenu(): void {
+	if (!tweaksEl.open) return;
+	if (tweaksEl.contains(document.activeElement)) menuButton.focus();
+	tweaksEl.open = false;
+}
+
+menuButton.addEventListener("click", (event) => {
+	closeLocPop();
+	if (document.body.dataset.ui === "min") {
+		event.preventDefault();
+		uiToggle.click();
+	}
+});
+document.addEventListener("pointerdown", (event) => {
+	if (!tweaksEl.contains(event.target as Node)) closeMenu();
+});
+document.addEventListener("focusin", (event) => {
+	if (!tweaksEl.contains(event.target as Node)) closeMenu();
+});
+document.getElementById("close-forecast")!.addEventListener("click", () => {
+	forecastToggle.click();
+	menuButton.focus();
+});
 
 // Esc peels one layer at a time: an open popover or panel closes before the
 // scene resets, so closing Tweaks never throws away the preview just picked.
@@ -261,8 +306,8 @@ window.addEventListener("keydown", (e) => {
 		closeLocPop();
 		placeBtn.focus();
 	} else if (tweaksEl.open) {
-		tweaksEl.open = false;
-		tweaksEl.querySelector("summary")!.focus();
+		if (tweaksEl.querySelector(".section[open]")) returnToMenu();
+		else closeMenu();
 	} else if (hasOverrides()) backToLive();
 });
 
@@ -326,6 +371,7 @@ function stopTour(): void {
 	updateStatus();
 	mainActionsEl.hidden = false;
 	tourActionsEl.hidden = true;
+	speedOptions.hidden = true;
 }
 
 function startTour(): void {
@@ -345,6 +391,8 @@ function startTour(): void {
 
 	mainActionsEl.hidden = true;
 	tourActionsEl.hidden = false;
+	speedOptions.hidden = false;
+	closeMenu();
 
 	let lastTime = performance.now();
 	const step = (now: number): void => {
@@ -379,9 +427,13 @@ tourToggleBtn.addEventListener("click", () => {
 tourStopBtn.addEventListener("click", stopTour);
 
 for (const btn of tourSpeedBtns) {
+	btn.setAttribute("aria-pressed", String(btn.classList.contains("is-active")));
 	btn.addEventListener("click", () => {
 		tourSpeed = Number(btn.dataset.speed) || 1;
-		for (const b of tourSpeedBtns) b.classList.toggle("is-active", b === btn);
+		for (const b of tourSpeedBtns) {
+			b.classList.toggle("is-active", b === btn);
+			b.setAttribute("aria-pressed", String(b === btn));
+		}
 	});
 }
 
@@ -632,6 +684,7 @@ stripCellsEl.addEventListener("pointermove", (e) => {
 });
 
 forecastToggle.addEventListener("click", () => {
+	closeMenu();
 	stripToggle.checked = !stripToggle.checked;
 	stripToggle.dispatchEvent(new Event("change"));
 });
@@ -703,6 +756,7 @@ function locPopOpen(): boolean {
 }
 
 function openLocPop(): void {
+	closeMenu();
 	locPop.hidden = false;
 	placeBtn.setAttribute("aria-expanded", "true");
 	syncLocChrome();
@@ -786,7 +840,8 @@ async function pinLocation(geo: { lat: number; lon: number; city?: string }): Pr
 		if (request !== pinRequest) return;
 		manualLocation = !!g;
 		manualGeo = g ? { lat: g.lat, lon: g.lon, city: geo.city ?? sky.city() ?? undefined } : null;
-		if (!g) locHint.textContent = "Could not apply that location";
+		if (g) closeLocPop();
+		else locHint.textContent = "Could not apply that location";
 		updatePlace(sky.atmosphere());
 		syncLocChrome();
 		syncLocateHint();
@@ -906,6 +961,9 @@ function updateStatus(): void {
 		else parts.push("ISS: real passes only");
 	}
 
+	const depth = sky.conditions()?.snowDepthCm;
+	if (depth != null && depth > 0) parts.push(`Snow depth: ${Math.round(depth * 10) / 10} cm`);
+
 	const wxPreview = selectedWx();
 	if (wxPreview) parts.push(`Weather: ${wxPreview} preview`);
 
@@ -974,20 +1032,21 @@ captureBtn.addEventListener("click", () => {
 		.slice(0, 48);
 	a.download = `zaur-world-${safe || "moment"}.png`;
 	a.click();
-	statusEl.textContent = moment.caption;
+	reportAction("Download started");
 });
 
 // ── Minimal UI toggle ──────────────────────────────────────────────────
 
 function syncUiToggle(): void {
 	const full = document.body.dataset.ui === "full";
-	uiToggle.setAttribute("aria-expanded", String(full));
-	uiToggle.setAttribute("aria-label", full ? "Hide controls" : "Show controls");
-	uiToggle.title = full ? "Hide controls" : "Show controls";
+	const label = full ? "Sky controls" : "Show controls";
+	menuButton.setAttribute("aria-label", label);
+	menuButton.title = label;
 }
 
 uiToggle.addEventListener("click", () => {
 	const full = document.body.dataset.ui !== "full";
+	closeMenu();
 	document.body.dataset.ui = full ? "full" : "min";
 	localStorage.setItem("zw-ui", full ? "full" : "min");
 	syncUiToggle();
@@ -1007,9 +1066,9 @@ shareBtn.addEventListener("click", async () => {
 	}
 	try {
 		await navigator.clipboard.writeText(url);
-		statusEl.textContent = "Link copied — this exact scene, shareable";
+		reportAction("Link copied");
 	} catch {
-		statusEl.textContent = url;
+		reportAction(url);
 	}
 });
 

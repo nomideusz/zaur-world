@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-12
+
+### Added
+
+- Optional `snowDepthCm` and `surfaceWetness` values let the landscape reflect settled snow and damp ground after precipitation stops.
+
+### Changed
+
+- The demo groups playback and settings under a compact Zaur menu and shows snow depth.
+- Refreshed Zaur's pixel art, weather outfits and app icons.
+
+### Fixed
+
+- Mountains now hide the sun's halo, cloud glow, distant rain shafts and lightning behind the ridgeline.
+
 ## [2.0.0] - 2026-12-12
 
 ### Changed
@@ -557,7 +572,9 @@ follow semver — breaking changes require a major version.
 - Phase-accurate moon, golden-hour lit clouds, seasons, fireflies, shooting stars, wet ground
 - Zero runtime dependencies; framework-agnostic API
 
-[Unreleased]: https://github.com/nomideusz/zaur-world/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/nomideusz/zaur-world/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/nomideusz/zaur-world/compare/v2.0.0...v2.1.0
+[2.0.0]: https://github.com/nomideusz/zaur-world/releases/tag/v2.0.0
 [0.12.0]: https://github.com/nomideusz/zaur-world/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/nomideusz/zaur-world/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/nomideusz/zaur-world/compare/v0.9.0...v0.10.0

@@ -1,6 +1,7 @@
 import type { Cloudiness, Precipitation, WeatherConditions } from "./weather.js";
 
 export interface OpenMeteoCurrent {
+	time?: string;
 	temperature_2m: number;
 	apparent_temperature?: number;
 	weather_code: number;
@@ -17,6 +18,8 @@ export interface OpenMeteoCurrent {
 	dew_point_2m?: number;
 	/** Snowfall amount of the preceding hour, centimetres. */
 	snowfall?: number;
+	/** Depth on the ground, metres. */
+	snow_depth?: number | null;
 }
 
 export interface OpenMeteoDaily {
@@ -40,6 +43,7 @@ export interface OpenMeteoHourly {
 	visibility?: number[];
 	dew_point_2m?: number[];
 	snowfall?: number[];
+	snow_depth?: (number | null)[];
 	is_day?: number[];
 }
 
@@ -62,6 +66,9 @@ export interface ForecastHour {
 	visibilityM: number | null;
 	dewPointC: number | null;
 	snowfallCm: number | null;
+	snowDepthCm?: number | null;
+	/** Estimated from precipitation, melt and drying through this hour. */
+	surfaceWetness?: number;
 	isDay: boolean;
 }
 
@@ -222,6 +229,11 @@ function refineCloudiness(base: Cloudiness, cover: number | null | undefined): C
 	return fromCover > base ? fromCover : base;
 }
 
+// Open-Meteo uses metres for depth but centimetres for falling snow.
+function depthCm(metres: number | null | undefined): number | null {
+	return metres != null && Number.isFinite(metres) && metres >= 0 ? metres * 100 : null;
+}
+
 export function deriveConditions(
 	c: OpenMeteoCurrent,
 	daily?: OpenMeteoDaily
@@ -248,6 +260,7 @@ export function deriveConditions(
 		visibilityM: c.visibility ?? null,
 		dewPointC: c.dew_point_2m ?? null,
 		snowfallCm: c.snowfall ?? null,
+		snowDepthCm: depthCm(c.snow_depth),
 		// Lightning potential comes only from the 15-min nowcast; the coarse
 		// "current" block has no equivalent, so it starts unset.
 		lightningPotential: null,
@@ -363,14 +376,27 @@ export function buildHourlyForecast(hourly: OpenMeteoHourly | undefined): Foreca
 	const times = hourly?.time;
 	if (!hourly || !times) return [];
 	const out: ForecastHour[] = [];
+	let wet = 0;
 	for (let i = 0; i < times.length; i++) {
 		const hour = isoToHour(times[i]);
 		const temperatureC = hourly.temperature_2m?.[i];
 		const weatherCode = hourly.weather_code?.[i];
 		if (hour === null || temperatureC === undefined || weatherCode === undefined) continue;
+		// Replay completed hours so opening the page after a shower or thaw
+		// gives the same ground as scrubbing to that hour. No future inputs.
+		const snowDepthCm = depthCm(hourly.snow_depth?.[i]);
+		const previousDepth = out[out.length - 1]?.snowDepthCm;
+		const thaw = previousDepth != null && snowDepthCm != null && temperatureC > 0
+			? Math.max(0, previousDepth - snowDepthCm) : 0;
+		const rain = RAIN_CODES.has(weatherCode) ? hourly.precipitation?.[i] ?? 0 : 0;
+		const sun = hourly.is_day?.[i] === 1 ? 1 - (hourly.cloud_cover?.[i] ?? 50) / 100 : 0;
+		const drying = 0.1 + Math.max(0, temperatureC) * 0.009 +
+			sun * 0.2 + (hourly.wind_speed_10m?.[i] ?? 0) * 0.004;
+		wet = Math.min(1, Math.max(0, wet - drying) + Math.max(0, rain) + thaw * 0.6);
 		out.push({
 			timeISO: times[i],
 			hour,
+			surfaceWetness: wet,
 			temperatureC,
 			weatherCode,
 			precipMm: hourly.precipitation?.[i] ?? 0,
@@ -383,6 +409,7 @@ export function buildHourlyForecast(hourly: OpenMeteoHourly | undefined): Foreca
 			visibilityM: hourly.visibility?.[i] ?? null,
 			dewPointC: hourly.dew_point_2m?.[i] ?? null,
 			snowfallCm: hourly.snowfall?.[i] ?? null,
+			snowDepthCm,
 			isDay: (hourly.is_day?.[i] ?? 1) !== 0,
 		});
 	}
@@ -486,6 +513,10 @@ export function forecastConditionsAt(
 		visibilityM,
 		dewPointC,
 		snowfallCm,
+		surfaceWetness: slot.surfaceWetness,
+		snowDepthCm: slot.snowDepthCm != null && next?.snowDepthCm != null
+			? lerp(slot.snowDepthCm, next.snowDepthCm, frac)
+			: slot.snowDepthCm ?? base?.snowDepthCm ?? null,
 		pressureMsl: base?.pressureMsl ?? null,
 		windDirection: slot.windDirection ?? base?.windDirection ?? null,
 		windGusts: null,

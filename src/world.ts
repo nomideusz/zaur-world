@@ -40,7 +40,7 @@ import {
   solsticeWarmth,
   lunarPhase,
 } from "./solar.js";
-import { frostFactor } from "./atmosphere.js";
+import { frostFactor, groundSnow } from "./atmosphere.js";
 import {
   drawAurora,
   drawCirrus,
@@ -56,7 +56,6 @@ import {
   drawRainbow,
   drawSeaBand,
   drawWetSheen,
-  drawSnowCover,
 } from "./world-atmosphere.js";
 import {
   drawCelestial,
@@ -502,10 +501,12 @@ export class World {
   /** One meteor at a time, minutes apart — rarity is what makes it a delight. */
   private shooting: ShootingStar | null = null;
   private shootingTimer = 90 + Math.random() * 240;
-  /** 0..1 — ground wetness. Builds while it rains, dries over ~5 minutes. */
+  /** Recent local rain drives rainbows separately from meltwater on the ground. */
   private wetness = 0;
+  private recentShower = 0;
   /** 0..1 — settled snow on the ground. Builds while snowing, holds when cold. */
   private snowCover = 0;
+  private simulatedSnow = 0;
   /** Last precip intensity — regen drops when the slider moves. */
   private dropsIntensity = -1;
   /** Last WMO code used to size the drop field (drizzle vs showers). */
@@ -714,9 +715,9 @@ export class World {
       if (Math.abs(this.clockLag) < 1000) this.clockLag = 0;
     }
     this.tickShootingStar(dt, starAlpha(h), date);
+    this.applyTerrain();
     this.tickWetness(wx, dt);
     this.tickSnowCover(wx, dt);
-    this.applyTerrain();
     const m = this.seasonMonth(date, wx);
     const migrating = m === 2 || m === 3 || m === 8 || m === 9;
     const fairDay = (!wx || wx.precipitation === "none") && daylight(h) > 0.5;
@@ -731,6 +732,11 @@ export class World {
     const t = this.terrainFn();
     const loc = this.locationFn();
     const seed = t?.seed ?? (loc ? terrainSeed(loc.lat, loc.lon) : 0);
+    if (seed !== this.siteSeed) {
+      this.simulatedSnow = 0;
+      this.recentShower = 0;
+      this.wetness = 0;
+    }
     if (t !== this.appliedTerrain || seed !== this.siteSeed) {
       this.siteSeed = seed;
       this.appliedTerrain = t;
@@ -793,7 +799,12 @@ export class World {
     const { width, height } = this.state;
     const date = this.now();
     const live = this.weatherFn();
-    if (this.cloudA < 0) this.glideWeather(live, Infinity);
+    // Initial paint can precede the first simulation step.
+    if (this.cloudA < 0) {
+      this.glideWeather(live, Infinity);
+      this.tickWetness(live, 0);
+      this.tickSnowCover(live, 0);
+    }
     // Everything drawn reads the eased fields; particles stay on the live ones.
     const wx: WeatherConditions | null = live && {
       ...live,
@@ -947,32 +958,12 @@ export class World {
         : 0;
     drawCelestial(ctx, width, height, h, celestialDim, date, wx?.eclipse ?? undefined, halo, lift);
 
+    if (this.landscape) drawCityGlow(ctx, width, height, h, cloudAlpha);
+
     // Even the most distant cloud is in front of the sun and moon.
     if (this.clouds.length > 0 && cloudAlpha > 0) {
       this.drawCloudLayer(ctx, 0, cloudAlpha, wx, h);
     }
-
-    // Warm dome of city light beyond the ridge — the visitor's IP resolved
-    // to a town, after all. Overcast makes it stronger: clouds bounce the
-    // light back down, exactly like a real city night.
-    // All of the land goes with `landscape: false` — the sky alone, as a wash.
-    if (this.landscape) {
-      drawCityGlow(ctx, width, height, h, cloudAlpha);
-
-      // Distant horizon silhouettes — derived from the bottom sky color so they
-      // always sit *between* the sky and the foreground cloud band.
-      this.drawHills(ctx, h, topRGB, bottomRGB, cloudAlpha, wx, date, moon?.[0], moonIllum * (1 - lunarEclipse));
-
-      // Rain-slicked ground: a low reflective sheen that lingers after a shower.
-      if (this.wetness > 0.02) drawWetSheen(ctx, width, height, this.wetness);
-
-      // Settled snow — builds while it flakes, stays while the air stays cold.
-      if (this.snowCover > 0.02) drawSnowCover(ctx, width, height, this.snowCover);
-    }
-
-    // Hard frost sparkle on cold, humid, clear nights — the dew point decides.
-    const frost = frostFactor(wx, h);
-    if (frost > 0.05) drawFrost(ctx, width, height, frost);
 
     // Hot, clear afternoons get a faint shimmer hovering over the horizon.
     const heat = wx ? heatFactor(wx.temperatureC, cloudAlpha, h) : 0;
@@ -1017,6 +1008,19 @@ export class World {
     if (this.flock && dayA > 0.05) this.drawFlock(ctx, dayA);
     if (this.plane) this.drawPlane(ctx, h);
 
+    // The ridge is the occluder for every distant effect, including cloud
+    // lighting, rain shafts and the lightning channel. Only the flash lights land.
+    if (this.lightningIntensity > 0) this.drawBolt(ctx);
+    if (this.landscape) {
+      this.drawHills(ctx, h, topRGB, bottomRGB, cloudAlpha, wx, date, moon?.[0], moonIllum * (1 - lunarEclipse));
+      const exposedWetness = this.wetness * (1 - this.snowCover);
+      if (exposedWetness > 0.02) drawWetSheen(ctx, width, height, exposedWetness);
+    }
+
+    // Hard frost sparkle on cold, humid, clear nights — the dew point decides.
+    const frost = frostFactor(wx, h);
+    if (frost > 0.05) drawFrost(ctx, width, height, frost);
+
     // Fireflies near the lower sky band on clear nights — May to September,
     // and only on warm ones: below ~12 °C they stop flashing, so a cold
     // September night stays dark.
@@ -1053,7 +1057,7 @@ export class World {
     }
     if (this.splashes.length > 0) this.drawSplashes(ctx, rainRGB, rainLit);
 
-    // Lightning: brief screen-wide flash + procedural bolt during thunder.
+    // The flash also illuminates the foreground.
     if (this.lightningIntensity > 0) this.drawLightning(ctx);
 
     // Quiet graph-paper dot grid on top (tiled pattern — cheap per frame).
@@ -1405,7 +1409,9 @@ export class World {
     const flashAlpha = this.lightningIntensity * 0.22 * this.ambientEffects;
     ctx.fillStyle = `rgba(220, 220, 240, ${flashAlpha.toFixed(3)})`;
     ctx.fillRect(0, 0, width, height);
+  }
 
+  private drawBolt(ctx: CanvasRenderingContext2D): void {
     if (this.bolt && this.bolt.length > 1) {
       // Bolt fades faster than the flash — visible only in the first ~120ms,
       // with a return-stroke flicker partway through.
@@ -1831,9 +1837,6 @@ export class World {
     const winter = Math.max(0, 1 - Math.min(season, 12 - season) / 3);
     land = lerpRGB(land, [180, 108, 48], autumn * temperate * day * 0.83);
     land = lerpRGB(land, [130, 124, 101], winter * temperate * day * 0.78);
-    if (this.snowCover > 0.02) {
-      land = lerpRGB(land, lerpRGB([64, 70, 96], [214, 222, 236], day), this.snowCover * 0.85);
-    }
     // Flat overcast light mutes the grass to olive-gray; a storm deck makes
     // the whole landscape leaden. Wet ground reads darker still.
     land = desatRGB(land, Math.min(real ? 0.7 : 0.3, cloudAlpha * 0.75));
@@ -1854,6 +1857,14 @@ export class World {
     const warm = horizonGlowStrength(h) * (1 - cloudAlpha) * (1 - solarEclipseDark(wx));
     if (!real) land = lerpRGB(land, [57, 34, 86], Math.min(0.86, warm * 2.7));
     const haze = lerpRGB(lerpRGB(skyTop, bottomRGB, 0.72), [255, 158, 120], warm * 0.58);
+    // Snow reflects the sky. Apply it after the grass has been darkened so
+    // a bright overcast winter day stays white even under a solid cloud deck.
+    const snow = this.snowCover;
+    if (snow > 0) {
+      const noon = lerpRGB([244, 249, 255], [192, 207, 228], gloom);
+      const ice = lerpRGB([50, 64, 104], noon, day);
+      land = lerpRGB(land, lerpRGB(ice, [247, 185, 171], warm * 0.43), snow);
+    }
     const range = (pts: Array<[number, number]>, top: number, foot: number, k: number, mist: number): void => {
       const c = this.mountains && pts === this.hillsPeaks
         ? lerpRGB(haze, lerpRGB([21, 24, 53], [58, 80, 119], day), 0.58)
@@ -1869,31 +1880,22 @@ export class World {
       paintRock(ctx, this.mountains, height, h, day, 1 - cloudAlpha, wx?.temperatureC ?? 14, warm);
     }
     range(this.hillsFar, 0.54, 0.76, 0.72, 0.62);
-    if (warm > 0.02) {
-      const x = width * (h < 12 ? 0.08 : 0.92);
-      const y = height * 0.59;
-      const r = Math.max(height * 0.38, width * 0.32);
-      const light = ctx.createRadialGradient(x, y, 0, x, y, r);
-      light.addColorStop(0, "rgba(255,215,132,0.88)");
-      light.addColorStop(0.45, "rgba(255,124,94,0.38)");
-      light.addColorStop(1, "rgba(255,87,120,0)");
-      ctx.globalAlpha = Math.min(1, warm * (real ? 1 : 2));
-      ctx.fillStyle = light;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-      ctx.globalAlpha = 1;
-    }
     if (this.coastal) drawSeaBand(ctx, width, height, h, haze, land, day,
       (1 - cloudAlpha) * (1 - solarEclipseDark(wx)), moonX, moonLight, this.wind);
     // The foreground darkens toward the viewer instead of hazing out.
     const near = lerpRGB(haze, land, 0.86);
     const g = ctx.createLinearGradient(0, height * 0.66, 0, height);
     g.addColorStop(0, rgbToCss(near));
-    g.addColorStop(1, rgbToCss(lerpRGB(near, [6, 8, 14], 0.22)));
+    g.addColorStop(1, rgbToCss(lerpRGB(near, [6, 8, 14], 0.22 - snow * 0.12)));
     ctx.fillStyle = g;
-    if (this.valleyPaths) ctx.fill(this.valleyPaths.distant);
+    if (this.valleyPaths) {
+      if (snow > 0) ctx.fillStyle = rgbToCss(lerpRGB(near, [23, 38, 68], snow * 0.46));
+      ctx.fill(this.valleyPaths.distant);
+      ctx.fillStyle = g;
+    }
     fillHillPath(ctx, this.hillsNear, width, height);
     if (this.valleyPaths) {
-      paintValley(ctx, this.valleyPaths, height, near, day * (1 - cloudAlpha), this.snowCover);
+      paintValley(ctx, this.valleyPaths, height, near, day * (1 - cloudAlpha), snow);
     }
   }
 
@@ -1982,15 +1984,26 @@ export class World {
 
   private tickWetness(wx: WeatherConditions | null, dt: number): void {
     if (wx?.precipitation === "rain") {
+      this.recentShower = Math.min(1, this.recentShower + dt / 6);
       const soak = 12 / (0.45 + wx.intensity * 1.8); // 100% soaks in ~5s
-      this.wetness = Math.min(1, this.wetness + dt / soak);
+      this.wetness = Math.min(1, Math.max(this.wetness, wx.surfaceWetness ?? 0) + dt / soak);
     } else {
-      this.wetness = Math.max(0, this.wetness - dt / 360); // dries over ~6 min
+      this.recentShower = Math.max(0, this.recentShower - dt / 180);
+      this.wetness = wx?.surfaceWetness == null
+        ? Math.max(0, this.wetness - dt / 360)
+        : Math.max(this.recentShower, wx.surfaceWetness);
     }
   }
 
   private tickSnowCover(wx: WeatherConditions | null, dt: number): void {
     const temp = wx?.temperatureC ?? 18;
+    const reported = groundSnow(wx?.snowDepthCm);
+    if (reported != null) {
+      if (reported === 0) this.simulatedSnow = 0;
+      this.snowCover = reported;
+      return;
+    }
+    // Custom weather sources may only supply falling snow.
     const snowing = wx?.precipitation === "snow";
     if (snowing && temp <= 1) {
       const i = wx?.intensity ?? 0.5;
@@ -2002,19 +2015,20 @@ export class World {
         cm != null && Number.isFinite(cm)
           ? 0.5 + Math.min(3, Math.max(0, cm))
           : 0.3 + i * i * 2.8;
-      this.snowCover = Math.min(1, this.snowCover + (dt / 40) * rate);
+      this.simulatedSnow = Math.min(1, this.simulatedSnow + (dt / 40) * rate);
       // Fresh snow covers wet ground.
       this.wetness = Math.max(0, this.wetness - dt / 8);
     } else if (temp > 0.5) {
       // Melt: slow just above freezing, faster in a thaw.
       const meltSec = temp < 4 ? 300 : Math.max(60, 200 / temp);
       const melt = dt / meltSec;
-      this.snowCover = Math.max(0, this.snowCover - melt);
-      if (this.snowCover > 0.05 && temp > 2) {
+      this.simulatedSnow = Math.max(0, this.simulatedSnow - melt);
+      if (this.simulatedSnow > 0.05 && temp > 2) {
         this.wetness = Math.min(1, this.wetness + melt * 0.4);
       }
     }
     // Below freezing and not snowing: cover holds.
+    this.snowCover = this.simulatedSnow;
   }
 
 
@@ -2165,9 +2179,9 @@ export class World {
 
   private rainbowAlpha(wx: WeatherConditions | null, cloudAlpha: number, h: number): number {
     // Appears as the shower clears: ground still wet, rain stopped, sun out.
-    if (!wx || wx.precipitation === "rain") return 0;
+    if (!wx || wx.precipitation !== "none" || this.snowCover > 0.1) return 0;
     if (h < SUN_RISE + 0.3 || h > SUN_SET - 0.3) return 0;
-    return this.wetness * Math.max(0, 1 - cloudAlpha * (this.real ? 1.6 : 1.1)) * (this.real ? 0.5 : 0.7);
+    return this.recentShower * Math.max(0, 1 - cloudAlpha * (this.real ? 1.6 : 1.1)) * (this.real ? 0.5 : 0.7);
   }
 
 

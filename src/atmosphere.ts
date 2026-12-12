@@ -126,6 +126,13 @@ function collectMoments(
   return out;
 }
 
+/** Visual coverage, independent of whether flakes are falling. A dusting
+ * leaves some colour visible, a few centimetres cover the whole meadow. */
+export function groundSnow(depthCm: number | null | undefined): number | null {
+  if (depthCm == null || !Number.isFinite(depthCm) || depthCm < 0) return null;
+  return Math.min(1, Math.sqrt(depthCm / 3));
+}
+
 export function buildAtmosphere(input: {
   date: Date;
   wx: WeatherConditions | null;
@@ -135,7 +142,7 @@ export function buildAtmosphere(input: {
   city?: string | null;
 }): AtmosphereSnapshot {
   const { date, wx, wetness, issActive } = input;
-  const snowCover = input.snowCover ?? 0;
+  const snowCover = groundSnow(wx?.snowDepthCm) ?? input.snowCover ?? 0;
   const localHour =
     date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
   const skyHour = warpHour(localHour, wx?.sunriseH ?? null, wx?.sunsetH ?? null);

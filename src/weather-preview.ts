@@ -14,6 +14,7 @@ export type WeatherOverride = Partial<
     | "thunder"
     | "windSpeed"
     | "temperatureC"
+    | "snowDepthCm"
   >
 > & {
   forceEclipse?: "solar" | "lunar" | null;
@@ -84,6 +85,7 @@ export function applyWeatherPreview(
         ...base,
         cloudiness: 2,
         precipitation: "snow",
+        snowDepthCm: Math.max(3, base.snowDepthCm ?? 0),
         intensity: Math.max(0.6, base.intensity),
         thunder: false,
         fog: false,

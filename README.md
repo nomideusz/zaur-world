@@ -8,9 +8,9 @@ Born as a page backdrop; now a small weather product of its own at
 [zaur-world.netlify.app](https://zaur-world.netlify.app), where you can enable Zaur in Settings.
 
 **[Live demo](https://zaur-world.netlify.app)** — choose a place above the
-clock, use **Play day** for a time-lapse or open **Forecast** to scrub
-through the next 24 hours when hourly data is available. The upper-right
-button hides the controls. On a VPN, tap **Use my location** so the tour matches your real sky.
+clock and tap the Zaur icon in the upper corner for **Play 24h**, **Forecast**
+and settings. **World** lets you invite Zaur into the scene. **Hide UI**
+leaves just the icon, which restores the controls with a tap. On a VPN, tap **Use my location** so the tour matches your real sky.
 It installs as a PWA — add it to a home screen and it opens full-screen,
 with the last sky still drawing when there is no network.
 
@@ -63,9 +63,12 @@ for sky alone.
   winter), fireflies on summer nights, aurora veils in deep night at high
   latitudes, shooting stars a few minutes apart, heat haze above 27 °C,
   visibility-driven mist and haze that closes in on humid days, frost that forms as the air nears
-  its dew point, ground that stays visibly wet after rain, and snow that
-  accumulates from the real snowfall amount and lingers while the air stays
-  cold. Seasons flip with the visitor's hemisphere.
+  its dew point, ground dampness estimated from hourly rain, thaw, sun, wind and temperature,
+  and settled snow
+  from Open-Meteo's current and hourly snow depth. A dry sky can still have
+  white fields and snow on the trees. Custom weather sources can supply
+  `snowDepthCm` (0 for bare ground) independently of `snowfallCm`. Without
+  depth data the scene simulates accumulation and thaw. Seasons flip with the visitor's hemisphere.
 - **A believable traffic of sky objects** — airplanes with dissolving
   contrails by day and blinking navigation lights by night, migrating
   V-formations in spring and autumn, a stylized satellite train gliding

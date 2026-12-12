@@ -6,9 +6,8 @@
 // library keeps its own localStorage fallback with freshness rules, and a
 // second cache in front of it would serve stale skies it cannot invalidate.
 
-// Bumped to v2 to drop caches polluted by the too-broad same-origin rule that
-// v1 shipped with — it swallowed the proxied analytics beacon.
-const CACHE = "zw-v2";
+// Refresh the unversioned app icons alongside the Zaur portrait.
+const CACHE = "zw-v3";
 
 // Cached so the typography survives offline; both are immutable-by-URL.
 const FONT_HOSTS = new Set(["fonts.googleapis.com", "fonts.gstatic.com"]);

@@ -56,16 +56,18 @@ export function valley(width: number, height: number, near: Ridge, seed = 0, ter
   for (const [x, y] of front) slope.lineTo(x, y);
   slope.lineTo(width, height);
   slope.closePath();
+  const caps = new Path2D();
   const bare = Math.abs(terrain?.latitude ?? 0) >= 68 || (terrain?.elevation ?? 0) >= 2800;
   const forest = bare ? new Path2D() : treeLine(front, scale * 0.135, 47 + seed);
   if (terrain && !bare && scale > 0) {
     const latitude = Math.abs(terrain.latitude ?? 50);
-    grove(forest, front, scale, seed, latitude > 54 || terrain.relief > 550);
+    grove(forest, caps, front, scale, seed, latitude > 54 || terrain.relief > 550);
   }
   return {
     meadow,
     distant: bare ? new Path2D() : treeLine(near, scale * 0.042, 891 + seed),
     forest,
+    caps,
     slope,
   };
 }
@@ -77,7 +79,7 @@ export function paintValley(
   const shade = lerpRGB(near, [5, 12, 32], 0.38 + 0.2 * snow);
   const grass = ctx.createLinearGradient(0, height * 0.76, 0, height * 0.94);
   grass.addColorStop(0, rgbToCss(lerpRGB(near, [191, 207, 108], day * 0.19 * (1 - snow))));
-  grass.addColorStop(1, rgbToCss(lerpRGB(near, shade, 0.63)));
+  grass.addColorStop(1, rgbToCss(lerpRGB(near, shade, 0.63 - snow * 0.36)));
   ctx.fillStyle = grass;
   ctx.fill(paths.meadow);
   const trees = ctx.createLinearGradient(0, height * 0.78, 0, height * 0.96);
@@ -85,9 +87,18 @@ export function paintValley(
   trees.addColorStop(1, rgbToCss(lerpRGB(shade, near, 0.32)));
   ctx.fillStyle = trees;
   ctx.fill(paths.forest);
+  if (snow > 0) {
+    ctx.save();
+    ctx.globalAlpha *= snow;
+    ctx.fillStyle = rgbToCss(near);
+    ctx.fill(paths.caps);
+    ctx.restore();
+  }
   const ground = ctx.createLinearGradient(0, height * 0.86, 0, height);
   ground.addColorStop(0, rgbToCss(lerpRGB(shade, near, 0.12 + snow * 0.78)));
-  ground.addColorStop(1, rgbToCss(lerpRGB(shade, [4, 8, 24], 0.55 - day * 0.18 - snow * 0.28)));
+  const earth = lerpRGB(shade, [4, 8, 24], 0.55 - day * 0.18);
+  const blueShadow = lerpRGB(near, [25, 52, 104], 0.18);
+  ground.addColorStop(1, rgbToCss(lerpRGB(earth, blueShadow, snow)));
   ctx.fillStyle = ground;
   ctx.fill(paths.slope);
 }
@@ -108,7 +119,7 @@ export function shapeRidge(
 
 // A few older trees stand above the canopy. Bake their branching silhouettes
 // into the same path as the distant trees, never into the animation loop.
-function grove(path: Path2D, ridge: Ridge, scale: number, seed: number, conifer: boolean) {
+function grove(path: Path2D, caps: Path2D, ridge: Ridge, scale: number, seed: number, conifer: boolean) {
   let state = seed + 301;
   const rand = () => (state = state * 16807 % 2147483647) / 2147483647;
   const width = ridge[ridge.length - 1][0];
@@ -129,7 +140,16 @@ function grove(path: Path2D, ridge: Ridge, scale: number, seed: number, conifer:
         const w = h * (0.025 + f * 0.19) * (0.45 + rand() * 0.65);
         path.moveTo(x - w, cy);
         path.lineTo(x, cy - h * 0.13);
-        path.lineTo(x + w * (0.55 + rand() * 0.6), cy + h * 0.02);
+        const right = x + w * (0.55 + rand() * 0.6);
+        path.lineTo(right, cy + h * 0.02);
+        // Snow rests on the tops of the boughs, leaving shadow underneath.
+        if (j % 5 === 1) {
+          caps.moveTo(x - w, cy);
+          caps.lineTo(x, cy - h * 0.13);
+          caps.lineTo(right, cy + h * 0.02);
+          caps.lineTo(x, cy - h * 0.074);
+          caps.closePath();
+        }
         path.lineTo(x, cy - h * 0.023);
         path.closePath();
       }
@@ -142,6 +162,13 @@ function grove(path: Path2D, ridge: Ridge, scale: number, seed: number, conifer:
         const size = h * (0.072 + rand() * 0.09);
         path.moveTo(cx + size, cy);
         path.arc(cx, cy, size, 0, Math.PI * 2);
+        if (cy < y - h * 0.81) {
+          caps.moveTo(cx - size, cy);
+          caps.arc(cx, cy, size, Math.PI, 2 * Math.PI);
+          caps.quadraticCurveTo(cx + size * 0.4, cy - size * 0.38, cx, cy);
+          caps.quadraticCurveTo(cx - size * 0.5, cy + size * 0.32, cx - size, cy);
+          caps.closePath();
+        }
       }
     }
   }

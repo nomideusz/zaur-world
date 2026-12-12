@@ -69,6 +69,10 @@ export interface WeatherConditions {
   dewPointC?: number | null;
   /** Snowfall amount of the preceding hour, cm — drives accumulation. */
   snowfallCm?: number | null;
+  /** Settled snow in centimetres. Zero means bare ground, null means unknown. */
+  snowDepthCm?: number | null;
+  /** Estimated ground dampness from recent hourly rain and thaw, 0..1. */
+  surfaceWetness?: number;
   /** 0..1 chance of lightning in the active 15-min nowcast slot. */
   lightningPotential?: number | null;
 }
@@ -494,14 +498,14 @@ export class WeatherClient {
         "current",
         "temperature_2m,apparent_temperature,weather_code,is_day,precipitation," +
           "wind_speed_10m,wind_direction_10m,wind_gusts_10m," +
-          "relative_humidity_2m,cloud_cover,cloud_cover_high,pressure_msl,visibility,dew_point_2m,snowfall"
+          "relative_humidity_2m,cloud_cover,cloud_cover_high,pressure_msl,visibility,dew_point_2m,snowfall,snow_depth"
       );
       url.searchParams.set("daily", "sunrise,sunset,temperature_2m_max,temperature_2m_min");
       url.searchParams.set(
         "hourly",
         "temperature_2m,weather_code,precipitation,precipitation_probability," +
           "cloud_cover,cloud_cover_high,wind_speed_10m,wind_direction_10m,relative_humidity_2m,is_day," +
-          "visibility,dew_point_2m,snowfall"
+          "visibility,dew_point_2m,snowfall,snow_depth"
       );
       // Near-term 15-minute series (natively modelled in Europe/North
       // America, interpolated elsewhere) — 8 slots ≈ the next 2 hours.
@@ -535,7 +539,14 @@ export class WeatherClient {
       this.minutely = buildMinutely15(data.minutely_15);
       this.todayHighC = data.daily?.temperature_2m_max?.[0] ?? null;
       this.todayLowC = data.daily?.temperature_2m_min?.[0] ?? null;
-      const derived = { ...deriveConditions(c, data.daily), latitude: geo.lat };
+      const key = (c.time ?? this.nowISO()).slice(0, 13) + ":00";
+      const currentHour = this.hourly.find(slot => slot.timeISO === key);
+      const derived = {
+        ...deriveConditions(c, data.daily),
+        latitude: geo.lat,
+        surfaceWetness: currentHour?.surfaceWetness,
+      };
+      derived.snowDepthCm ??= currentHour?.snowDepthCm ?? null;
       const next = refineWithMinutely(derived, this.minutely, this.nowISO());
       const changed = !this.state || !conditionsEqual(this.state, next);
       this.state = next;
@@ -712,6 +723,8 @@ function conditionsEqual(a: WeatherConditions, b: WeatherConditions): boolean {
     a.visibilityM === b.visibilityM &&
     a.dewPointC === b.dewPointC &&
     a.snowfallCm === b.snowfallCm &&
+    a.snowDepthCm === b.snowDepthCm &&
+    a.surfaceWetness === b.surfaceWetness &&
     a.lightningPotential === b.lightningPotential
   );
 }

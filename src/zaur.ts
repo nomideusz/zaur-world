@@ -10,6 +10,7 @@ import {
 	SPRITE_GRID_H,
 	SPRITE_GRID_W,
 	ZAUR_INK,
+	pixelColor,
 	type FrameId,
 } from "./sprite-frames.js";
 
@@ -17,27 +18,6 @@ interface RenderedFrame {
 	right: HTMLCanvasElement;
 	left: HTMLCanvasElement;
 }
-
-const SWEATER = "#c25b3f";
-const WET_INK = "#b6c3cb";
-const WET_SWEATER = "#8f4430";
-
-/**
- * Sweater band rows per frame, hand-picked — a width heuristic put the
- * band on his neck/head in the look-up and read poses.
- */
-const TORSO_BAND: Record<FrameId, [number, number]> = {
-	idle: [8, 10],
-	walk_a: [8, 10],
-	walk_b: [8, 10],
-	look_up: [8, 10],
-	happy: [8, 10],
-	sad: [9, 11],
-	blink: [8, 10],
-	sleep: [13, 15],
-	sit: [14, 15],
-	surprise: [8, 10],
-};
 
 /** Topmost body cell per column, per frame — where snow settles and drips spawn. */
 const TOP_CELLS: Record<FrameId, Array<[number, number]>> = (() => {
@@ -47,7 +27,7 @@ const TOP_CELLS: Record<FrameId, Array<[number, number]>> = (() => {
 		const cells: Array<[number, number]> = [];
 		for (let x = 0; x < SPRITE_GRID_W; x++) {
 			for (let y = 0; y < SPRITE_GRID_H; y++) {
-				if ((rows[y] ?? "")[x] === "X") {
+				if (rows[y][x] !== ".") {
 					cells.push([x, y]);
 					break;
 				}
@@ -72,15 +52,10 @@ function mirrored(right: HTMLCanvasElement): HTMLCanvasElement {
 
 function buildFrames(
 	scale: number,
-	color: string,
 	opts: { sweater?: boolean; wet?: boolean } = {}
 ): Record<FrameId, RenderedFrame> {
-	const ink = opts.wet ? WET_INK : color;
-	const wool = opts.wet ? WET_SWEATER : SWEATER;
 	const out = {} as Record<FrameId, RenderedFrame>;
 	for (const id of Object.keys(SPRITE_FRAMES) as FrameId[]) {
-		const rows = SPRITE_FRAMES[id];
-		const [bandLo, bandHi] = opts.sweater ? TORSO_BAND[id] : [-10, -10];
 		const w = SPRITE_GRID_W * scale;
 		const h = SPRITE_GRID_H * scale;
 		const right = document.createElement("canvas");
@@ -89,10 +64,11 @@ function buildFrames(
 		const ctx = right.getContext("2d")!;
 		ctx.imageSmoothingEnabled = false;
 		for (let y = 0; y < SPRITE_GRID_H; y++) {
-			const row = rows[y] ?? "";
-			ctx.fillStyle = y >= bandLo && y <= bandHi ? wool : ink;
 			for (let x = 0; x < SPRITE_GRID_W; x++) {
-				if (row[x] === "X") ctx.fillRect(x * scale, y * scale, scale, scale);
+				const color = pixelColor(id, x, y, opts.sweater, opts.wet);
+				if (!color) continue;
+				ctx.fillStyle = color;
+				ctx.fillRect(x * scale, y * scale, scale, scale);
 			}
 		}
 		out[id] = { right, left: mirrored(right) };
@@ -163,7 +139,7 @@ class Body {
 		private worldW: number,
 		private floorY: number
 	) {
-		this.frames = buildFrames(scale, ZAUR_INK);
+		this.frames = buildFrames(scale);
 		this.caps = buildCaps(scale);
 		this.x = worldW * 0.5;
 		this.y = floorY - this.heightPx;
@@ -188,7 +164,7 @@ class Body {
 		const newScale = Math.max(2, Math.min(4, Math.round(Math.min(worldW, floorY) / 240)));
 		if (newScale !== this.scale) {
 			this.scale = newScale;
-			this.frames = buildFrames(newScale, ZAUR_INK, { sweater: this.sweater, wet: this.wet > 0.3 });
+			this.frames = buildFrames(newScale, { sweater: this.sweater, wet: this.wet > 0.3 });
 			this.caps = buildCaps(newScale);
 		}
 		// Floor moved (day strip toggled, window resized) — keep his feet on it.
@@ -261,7 +237,7 @@ class Body {
 		const style = `${this.sweater ? "s" : ""}${this.wet > 0.3 ? "w" : ""}`;
 		if (style !== this.frameStyle) {
 			this.frameStyle = style;
-			this.frames = buildFrames(this.scale, ZAUR_INK, {
+			this.frames = buildFrames(this.scale, {
 				sweater: this.sweater,
 				wet: this.wet > 0.3,
 			});
@@ -335,7 +311,7 @@ class Body {
 			ctx.beginPath();
 			ctx.ellipse(
 				Math.round(this.x),
-				Math.round(this.y + this.heightPx + 1),
+				Math.round(this.y + this.heightPx - this.scale),
 				this.widthPx * 0.3,
 				3,
 				0,
@@ -733,6 +709,7 @@ export function mountZaur(opts: {
 		mind.tick(now);
 		body.update(now, dtMs);
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		ctx.imageSmoothingEnabled = false;
 		ctx.clearRect(0, 0, cssW, cssH);
 		body.draw(ctx);
 		raf = requestAnimationFrame(step);
