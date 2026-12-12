@@ -418,10 +418,10 @@ function drawHalo(
  * Where the sun or moon stands on its arc at hour `h` of its own day: x, y,
  * how low it sits, and the direction of travel (westward) as an angle.
  */
-function arcPoint(width: number, height: number, h: number): [number, number, number, number] {
+function arcPoint(width: number, height: number, h: number, liftRatio = 0.59): [number, number, number, number] {
   const t = (h - SUN_RISE) / (SUN_SET - SUN_RISE);
   const riseY = height * 0.68;
-  const lift = riseY - height * 0.09;
+  const lift = height * liftRatio;
   return [
     width * (0.08 + t * 0.84),
     riseY - Math.sin(t * Math.PI) * lift,
@@ -463,7 +463,8 @@ export function drawCelestial(
   date: Date,
   eclipse?: { type: "solar" | "lunar"; progress: number },
   /** 0..1 cirrostratus veil for ice haloes. */
-  halo = 0
+  halo = 0,
+  liftRatio = 0.59
 ): void {
   if (dim < 0.02) return;
 
@@ -492,7 +493,7 @@ export function drawCelestial(
     ctx.restore();
   }
   if (h >= SUN_RISE && h <= SUN_SET) {
-    const [x, y, horizonness] = arcPoint(width, height, h);
+    const [x, y, horizonness] = arcPoint(width, height, h, liftRatio);
     drawHalo(ctx, x, y, R, 0.2 * halo, Math.min(1, horizonness * 1.8), "255, 190, 160");
     drawSun(ctx, x, y, horizonness, progress("solar"), disc);
   }

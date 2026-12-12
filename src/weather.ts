@@ -150,6 +150,7 @@ export class WeatherClient {
   private fetching = false;
   /** Bumped per fetch — a response only applies if still the newest. */
   private fetchSeq = 0;
+  private locationRequest = 0;
   private previewKey: string | null = null;
   private cachedGeo: Geo | null = null;
   private readonly card: WeatherCard | null;
@@ -376,14 +377,16 @@ export class WeatherClient {
    * Returns null if permission is denied or geolocation is unavailable.
    */
   async relocate(): Promise<{ lat: number; lon: number } | null> {
-    // GPS always wins over a manual/seed pin when the visitor asks to relocate.
-    this.manualGeo = null;
+    // Keep the existing pin until GPS succeeds. A newer pin takes priority.
+    const request = ++this.locationRequest;
     const browser = await this.browserGeo();
-    if (!browser) return null;
+    if (!browser || request !== this.locationRequest) return null;
     const named = await this.withCityName(browser);
+    if (request !== this.locationRequest) return null;
+    this.manualGeo = null;
     this.commitGeo(named, "gps");
     await this.fetchWeather();
-    return { lat: named.lat, lon: named.lon };
+    return request === this.locationRequest ? { lat: named.lat, lon: named.lon } : null;
   }
 
   /**
@@ -391,6 +394,7 @@ export class WeatherClient {
    * `null` to clear the pin and re-detect (GPS/IP). Refreshes weather.
    */
   async setGeo(geo: GeoLocation | null): Promise<{ lat: number; lon: number } | null> {
+    const request = ++this.locationRequest;
     if (geo == null) {
       this.manualGeo = null;
       this.seedGeo = null;
@@ -418,6 +422,7 @@ export class WeatherClient {
     };
     if (next.city === "your area") {
       const named = await this.withCityName(next);
+      if (request !== this.locationRequest) return null;
       this.manualGeo = named;
       this.commitGeo(named, "fixed");
     } else {

@@ -9,12 +9,13 @@
 // is handled by the frosted terrain cards in CSS, not by muting the sky.
 
 import type { WeatherConditions } from "./weather.js";
-import type { TerrainProfile } from "./terrain.js";
+import { terrainSeed, type TerrainProfile } from "./terrain.js";
 import type { SatellitePass } from "./satellites.js";
 import type { ResolvedQuality } from "./quality.js";
 import type { RGB } from "./color.js";
 import { rgb, rgbToCss, desatRGB, lerpRGB } from "./color.js";
 import { fillHillPath, generateBolt, hillPath } from "./hills.js";
+import { valley, paintValley, shapeRidge, rockFaces, paintRock } from "./valley.js";
 import {
   cloudAlphaFor,
   starAlpha,
@@ -28,6 +29,7 @@ import {
   fireflyAlpha,
   horizonGlowStrength,
   clockLagFor,
+  solarLift,
 } from "./sky-math.js";
 import {
   SUN_RISE,
@@ -293,18 +295,44 @@ function renderCloudSprite(
   // 1. Opaque silhouette in the shadow color. The blur is what turns hard
   //    circles into vapor; the host fades the whole stamp, so the body never
   //    shows the seams that translucent overlapping lobes do.
-  sctx.filter = `blur(${Math.max(1.5, Math.min(4, ch * 0.03)).toFixed(1)}px)`;
+  sctx.filter = `blur(${layer ? 0.65 : 1.15}px)`;
   sctx.fillStyle = css(bot, 1);
-  sctx.beginPath();
-  for (const [lx, ly, lr] of domes) {
-    sctx.moveTo(lx + lr, ly);
-    sctx.arc(lx, ly, lr, 0, Math.PI * 2);
-  }
-  sctx.ellipse(0, base - ch * 0.12, w * 0.46, ch * 0.2, 0, 0, Math.PI * 2);
-  sctx.fill();
+  // Wind-torn fragments along the condensation level. Keep the same
+  // shape for a given seed in both passes of the rim bake.
+  const skirtSeed = s;
+  const silhouette = () => {
+    sctx.beginPath();
+    for (const [lx, ly, lr] of domes) {
+      sctx.moveTo(lx + lr, ly);
+      sctx.arc(lx, ly, lr, 0, Math.PI * 2);
+    }
+    s = skirtSeed;
+    for (let j = -8; j <= 8; j++) {
+      const taper = 1 - Math.abs(j) / 10;
+      const x = w * (j * 0.05 + r() * 0.022);
+      const y = base - ch * (0.035 + r() * 0.09);
+      const rx = w * (0.04 + r() * 0.065);
+      const ry = ch * taper * (0.12 + r() * 0.105);
+      sctx.moveTo(x + rx, y);
+      sctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    }
+    sctx.fill();
+  };
+  silhouette();
   sctx.filter = "none";
   // Everything below paints only where the silhouette already is.
   sctx.globalCompositeOperation = "source-atop";
+  // An inset copy of the silhouette leaves a fine sunward rim. Use
+  // the union of the lobes so no internal circles get outlined.
+  if (layer && rimK > 0.05) {
+    sctx.fillStyle = css(rim, rimK * 0.94);
+    sctx.fillRect(-w, -ch * 1.2, w * 2, ch * 2.4);
+    sctx.save();
+    sctx.translate(-toward * ch * 0.044, ch * 0.034);
+    sctx.fillStyle = css(bot, 1);
+    silhouette();
+    sctx.restore();
+  }
   // 2. Sky light fills the crevices between domes, so the cloud reads as one
   //    body and not a pile of balls; only the base keeps the shadow color.
   const body = sctx.createLinearGradient(0, -ch * 0.9, 0, base);
@@ -459,6 +487,7 @@ export class World {
   /** Two layers of horizon silhouette (far + near) — regenerated on resize. */
   private hillsFar: Array<[number, number]> = [];
   private hillsNear: Array<[number, number]> = [];
+  private valleyPaths?: ReturnType<typeof valley>;
   private dropsKind: "rain" | "snow" | "none" = "none";
   /** Slowly varying horizontal wind, [-1, 1]. Drives rain angle + cloud sway. */
   private wind = 0;
@@ -491,7 +520,9 @@ export class World {
   private deck: HTMLCanvasElement | undefined;
   private deckX = 0;
   private deckKey = "";
+  private mountains?: ReturnType<typeof rockFaces>;
   private coastal = false;
+  private siteSeed = 0;
   /** Migrating V-formation (spring/autumn) — one flock at a time. */
   private flock: { x: number; y: number } | null = null;
   private flockTimer = 240 + Math.random() * 480;
@@ -640,7 +671,9 @@ export class World {
 
   /** Switch between the realistic and the (default) enchanted palette. */
   setRealistic(on: boolean): void {
+    if (this.real === on) return;
     this.real = on;
+    this.regenHills();
   }
 
   /** Toggle day birds and migrating flocks without remounting. */
@@ -696,7 +729,10 @@ export class World {
   /** Re-bake the hill paths when a terrain profile (async fetch) arrives or clears. */
   private applyTerrain(): void {
     const t = this.terrainFn();
-    if (t !== this.appliedTerrain) {
+    const loc = this.locationFn();
+    const seed = t?.seed ?? (loc ? terrainSeed(loc.lat, loc.lon) : 0);
+    if (t !== this.appliedTerrain || seed !== this.siteSeed) {
+      this.siteSeed = seed;
       this.appliedTerrain = t;
       this.regenHills();
     }
@@ -715,7 +751,7 @@ export class World {
   /** Calendar month shifted six months in the southern hemisphere. */
   private seasonMonth(date: Date, wx: WeatherConditions | null): number {
     const m = date.getMonth();
-    return (wx?.latitude ?? 50) < 0 ? (m + 6) % 12 : m;
+    return (this.appliedTerrain?.latitude ?? wx?.latitude ?? this.locationFn()?.lat ?? 50) < 0 ? (m + 6) % 12 : m;
   }
 
   private now(): Date {
@@ -818,14 +854,31 @@ export class World {
     // Real skies change most near the horizon: keep the overhead sky nearly
     // uniform and compress the warm wash into the bottom third, instead of
     // one smooth top-to-bottom blend across the whole viewport.
-    grad.addColorStop(0.58, rgbToCss(lerpRGB(topRGB, bottomRGB, 0.3)));
+    grad.addColorStop(0.32, rgbToCss(lerpRGB(topRGB, bottomRGB, 0.22)));
+    grad.addColorStop(0.62, rgbToCss(lerpRGB(topRGB, bottomRGB, this.landscape ? 0.89 : 0.55)));
     grad.addColorStop(1, rgbToCss(bottomRGB));
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
 
     // Horizon glow at sunrise/sunset — soft warm wash low on the screen.
     // Gone under a solid overcast.
-    if (cloudAlpha < 0.92) drawHorizonGlow(ctx, width, height, h, this.real ? 1 : 1.5);
+    const transmission = (1 - cloudAlpha) * (1 - eclipseDark);
+    if (moon && !this.real) {
+      const silver = moonIllum * transmission * (1 - lunarEclipse) * (1 - daylight(h));
+      if (silver > 0.04) {
+        const [x, y] = moon;
+        const r = Math.max(moon[2] * 5, height * 0.62);
+        const light = ctx.createRadialGradient(x, y, 0, x, y, r);
+        light.addColorStop(0, "rgba(147,204,255,0.44)");
+        light.addColorStop(0.38, "rgba(86,143,245,0.23)");
+        light.addColorStop(1, "rgba(80,107,223,0)");
+        ctx.globalAlpha = silver;
+        ctx.fillStyle = light;
+        ctx.fillRect(x - r, y - r, r * 2, r * 2);
+        ctx.globalAlpha = 1;
+      }
+    }
+    if (transmission > 0.01) drawHorizonGlow(ctx, width, height, h, transmission * (this.real ? 1 : 1.5));
     if (cloudAlpha < 0.5) drawEarthShadow(ctx, width, height, h, (1 - cloudAlpha / 0.5) * (1 - haze));
 
     // Deep solar eclipse: the famous 360° sunset ring low on the horizon.
@@ -877,8 +930,9 @@ export class World {
     if (wx && cloudAlpha > 0.3) this.drawOvercastDeck(ctx, wx, h, cloudAlpha);
 
     // Crepuscular rays fanning down from the sun through broken cloud.
-    const godRays = godRayFactor(cloudAlpha, h) * this.sunOccluded(h, cloudAlpha);
-    if (godRays > 0.02) drawGodRays(ctx, width, height, h, godRays);
+    const lift = solarLift(date, wx?.latitude ?? this.appliedTerrain?.latitude ?? this.locationFn()?.lat);
+    const godRays = godRayFactor(cloudAlpha, h) * this.sunOccluded(h, cloudAlpha, lift);
+    if (godRays > 0.02) drawGodRays(ctx, width, height, h, godRays, lift);
 
     // Sun / moon: full intensity overcast blacks them out completely.
     // Enchanted: the sun and moon shine through all but a real storm.
@@ -891,7 +945,7 @@ export class World {
       wx?.cloudCoverHigh != null && wx.precipitation === "none" && !wx.fog
         ? Math.min(1, Math.max(0, (wx.cloudCoverHigh - 30) / 40))
         : 0;
-    drawCelestial(ctx, width, height, h, celestialDim, date, wx?.eclipse ?? undefined, halo);
+    drawCelestial(ctx, width, height, h, celestialDim, date, wx?.eclipse ?? undefined, halo, lift);
 
     // Even the most distant cloud is in front of the sun and moon.
     if (this.clouds.length > 0 && cloudAlpha > 0) {
@@ -907,7 +961,7 @@ export class World {
 
       // Distant horizon silhouettes — derived from the bottom sky color so they
       // always sit *between* the sky and the foreground cloud band.
-      this.drawHills(ctx, h, topRGB, bottomRGB, cloudAlpha, wx);
+      this.drawHills(ctx, h, topRGB, bottomRGB, cloudAlpha, wx, date, moon?.[0], moonIllum * (1 - lunarEclipse));
 
       // Rain-slicked ground: a low reflective sheen that lingers after a shower.
       if (this.wetness > 0.02) drawWetSheen(ctx, width, height, this.wetness);
@@ -945,7 +999,7 @@ export class World {
       this.drawCloudLayer(ctx, 2, cloudAlpha, wx, h);
       // Enchanted: the sun's light bleeds through the clouds in front of it
       // and gilds their edges — a silver lining instead of a lost sun.
-      if (!this.real) this.drawSunBleed(ctx, h, celestialDim * Math.min(1, cloudAlpha * 2));
+      if (!this.real) this.drawSunBleed(ctx, h, lift, celestialDim * Math.min(1, cloudAlpha * 2));
     }
 
     // Pixel birds drifting across the upper sky on clear-ish days. They
@@ -1098,12 +1152,12 @@ export class World {
    * overcast — no blue gaps between cumulus.
    */
   /** Enchanted: sunlight glowing through the clouds that cross the sun. */
-  private drawSunBleed(ctx: CanvasRenderingContext2D, h: number, dim: number): void {
+  private drawSunBleed(ctx: CanvasRenderingContext2D, h: number, lift: number, dim: number): void {
     if (h < SUN_RISE || h > SUN_SET || dim < 0.05) return;
     const { width, height } = this.state;
     const t = (h - SUN_RISE) / (SUN_SET - SUN_RISE);
     const sx = width * (0.08 + t * 0.84);
-    const sy = height * (0.68 - Math.sin(t * Math.PI) * 0.59);
+    const sy = height * (0.68 - Math.sin(t * Math.PI) * lift);
     const r = Math.min(width, height) * 0.16;
     const warm = horizonGlowStrength(h);
     const c = `255, ${(246 - warm * 50) | 0}, ${(214 - warm * 110) | 0}`;
@@ -1118,11 +1172,11 @@ export class World {
   }
 
   /** How squarely a formed cloud sits across the sun (0–1): shafts need one. */
-  private sunOccluded(h: number, cloudAlpha: number): number {
+  private sunOccluded(h: number, cloudAlpha: number, lift: number): number {
     const { width, height } = this.state;
     const t = (h - SUN_RISE) / (SUN_SET - SUN_RISE);
     const sx = width * (0.08 + t * 0.84);
-    const sy = height * (0.68 - Math.sin(t * Math.PI) * 0.59);
+    const sy = height * (0.68 - Math.sin(t * Math.PI) * lift);
     const cover = 0.12 + cloudAlpha * 1.5;
     let best = 0;
     for (const c of this.clouds) {
@@ -1298,7 +1352,7 @@ export class World {
       for (const d of this.drops) {
         const ix = d.x | 0;
         const iy = d.y | 0;
-        
+
         if (d.size === 0) {
           ctx.fillStyle = `rgba(232, 234, 244, ${(alpha * 0.6).toFixed(3)})`;
           ctx.fillRect(ix, iy, 1, 1);
@@ -1684,6 +1738,7 @@ export class World {
   private regenHills(): void {
     const { width, height } = this.state;
     const t = this.appliedTerrain;
+    const seed = this.siteSeed;
     const relief = t?.relief ?? 130; // default: gentle rolling hills
     this.coastal = t?.coastal ?? false;
     // Real elevation data gets a stronger silhouette than the procedural default.
@@ -1693,14 +1748,24 @@ export class World {
     if (this.coastal) amp *= 0.55; // coasts read flat toward the water
     const seg = relief > 450 ? 30 : 22;
     const alpine = relief > 550;
-    this.hillsFar = hillPath(7331, height * 0.62, height * 0.028 * amp, seg, width, alpine);
-    this.hillsNear = hillPath(919, height * 0.74, height * 0.036 * amp, Math.max(16, seg - 6), width);
+    this.hillsFar = hillPath(seed + 7331, height * 0.62, height * 0.028 * amp, seg, width, alpine);
+    this.hillsNear = hillPath(seed + 919, height * 0.74, height * 0.036 * amp, Math.max(16, seg - 6), width);
     // The farthest range: ridged peaks in properly mountainous places, a
     // low hazy line elsewhere — either way the eye gets three planes of depth.
     this.hillsPeaks =
       relief > 420
-        ? hillPath(2718, height * 0.56, height * 0.05 * amp, 34, width, true)
-        : hillPath(2718, height * 0.585, height * 0.018 * amp, 40, width);
+        ? hillPath(seed + 2718, height * 0.56, height * 0.05 * amp, 34, width, true)
+        : hillPath(seed + 2718, height * 0.585, height * 0.018 * amp, 40, width);
+    if (width <= 0 || height <= 0) return;
+    if (t) {
+      shapeRidge(this.hillsPeaks, t.peaks, t.elevation, width, height, 0.235);
+      shapeRidge(this.hillsFar, t.far, t.elevation, width, height, 0.16);
+      shapeRidge(this.hillsNear, t.near, t.elevation, width, height, 0.09);
+    }
+    this.mountains = this.landscape && alpine && typeof Path2D !== "undefined"
+      ? rockFaces(this.hillsPeaks, height, seed) : undefined;
+    this.valleyPaths = this.landscape && typeof Path2D !== "undefined" && (!this.real || !!t)
+      ? valley(width, height, this.hillsNear, seed, t) : undefined;
   }
 
   private regenBirds(): void {
@@ -1747,7 +1812,8 @@ export class World {
     skyTop: RGB,
     bottomRGB: RGB,
     cloudAlpha: number,
-    wx: WeatherConditions | null
+    wx: WeatherConditions | null,
+    date: Date, moonX: number | undefined, moonLight: number
   ): void {
     if (this.hillsFar.length === 0) return;
     const { width, height } = this.state;
@@ -1758,6 +1824,13 @@ export class World {
     let land = real
       ? lerpRGB([0x0e, 0x0c, 0x1a], [0x2f, 0x6b, 0x40], day)
       : lerpRGB([0x16, 0x18, 0x3a], [0x42, 0xa2, 0x4e], day);
+    const lat = Math.abs(this.appliedTerrain?.latitude ?? wx?.latitude ?? this.locationFn()?.lat ?? 50);
+    const season = this.seasonMonth(date, wx) + date.getDate() / 31;
+    const temperate = Math.min(1, Math.max(0, (lat - 23) / 22));
+    const autumn = Math.max(0, 1 - Math.abs(season - 9.6) / 2);
+    const winter = Math.max(0, 1 - Math.min(season, 12 - season) / 3);
+    land = lerpRGB(land, [180, 108, 48], autumn * temperate * day * 0.83);
+    land = lerpRGB(land, [130, 124, 101], winter * temperate * day * 0.78);
     if (this.snowCover > 0.02) {
       land = lerpRGB(land, lerpRGB([64, 70, 96], [214, 222, 236], day), this.snowCover * 0.85);
     }
@@ -1778,25 +1851,50 @@ export class World {
     // Atmospheric perspective: each range further off sinks into the sky
     // right behind it (not the brighter wash below the horizon, or a ridge
     // would glow brighter than its own sky), and mist pools at every foot.
-    const haze = lerpRGB(skyTop, bottomRGB, 0.55);
+    const warm = horizonGlowStrength(h) * (1 - cloudAlpha) * (1 - solarEclipseDark(wx));
+    if (!real) land = lerpRGB(land, [57, 34, 86], Math.min(0.86, warm * 2.7));
+    const haze = lerpRGB(lerpRGB(skyTop, bottomRGB, 0.72), [255, 158, 120], warm * 0.58);
     const range = (pts: Array<[number, number]>, top: number, foot: number, k: number, mist: number): void => {
-      const c = lerpRGB(haze, land, k);
+      const c = this.mountains && pts === this.hillsPeaks
+        ? lerpRGB(haze, lerpRGB([21, 24, 53], [58, 80, 119], day), 0.58)
+        : lerpRGB(haze, land, k);
       const g = ctx.createLinearGradient(0, height * top, 0, height * foot);
       g.addColorStop(0, rgbToCss(c));
       g.addColorStop(1, rgbToCss(lerpRGB(c, haze, mist)));
       ctx.fillStyle = g;
       fillHillPath(ctx, pts, width, height);
     };
-    range(this.hillsPeaks, 0.44, 0.66, 0.42, 0.45);
-    range(this.hillsFar, 0.54, 0.76, 0.62, 0.38);
-    if (this.coastal) drawSeaBand(ctx, width, height);
+    range(this.hillsPeaks, 0.44, 0.66, 0.45, 0.55);
+    if (this.mountains) {
+      paintRock(ctx, this.mountains, height, h, day, 1 - cloudAlpha, wx?.temperatureC ?? 14, warm);
+    }
+    range(this.hillsFar, 0.54, 0.76, 0.72, 0.62);
+    if (warm > 0.02) {
+      const x = width * (h < 12 ? 0.08 : 0.92);
+      const y = height * 0.59;
+      const r = Math.max(height * 0.38, width * 0.32);
+      const light = ctx.createRadialGradient(x, y, 0, x, y, r);
+      light.addColorStop(0, "rgba(255,215,132,0.88)");
+      light.addColorStop(0.45, "rgba(255,124,94,0.38)");
+      light.addColorStop(1, "rgba(255,87,120,0)");
+      ctx.globalAlpha = Math.min(1, warm * (real ? 1 : 2));
+      ctx.fillStyle = light;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      ctx.globalAlpha = 1;
+    }
+    if (this.coastal) drawSeaBand(ctx, width, height, h, haze, land, day,
+      (1 - cloudAlpha) * (1 - solarEclipseDark(wx)), moonX, moonLight, this.wind);
     // The foreground darkens toward the viewer instead of hazing out.
     const near = lerpRGB(haze, land, 0.86);
     const g = ctx.createLinearGradient(0, height * 0.66, 0, height);
     g.addColorStop(0, rgbToCss(near));
     g.addColorStop(1, rgbToCss(lerpRGB(near, [6, 8, 14], 0.22)));
     ctx.fillStyle = g;
+    if (this.valleyPaths) ctx.fill(this.valleyPaths.distant);
     fillHillPath(ctx, this.hillsNear, width, height);
+    if (this.valleyPaths) {
+      paintValley(ctx, this.valleyPaths, height, near, day * (1 - cloudAlpha), this.snowCover);
+    }
   }
 
   private tickBirds(dt: number): void {
@@ -1817,7 +1915,7 @@ export class World {
       const bx = b.x * width;
       const by = b.y * height;
       const flap = Math.sin(b.flapPhase);
-      
+
       // More detailed pixel bird silhouette
       // Body
       ctx.fillRect(bx | 0, (by | 0) - 1, 2, 1);
@@ -1949,7 +2047,7 @@ export class World {
       const bx = f.x - Math.abs(i) * 14;
       const by = f.y + Math.abs(i) * 7 + i * 1.5;
       const flap = Math.sin(t * 7 + i * 0.9);
-      
+
       // Detailed migrating flock bird
       ctx.fillRect((bx | 0), (by | 0) - 1, 2, 1); // body
       if (flap > 0) {
@@ -2123,7 +2221,7 @@ export class World {
       // Ears
       ctx.fillRect(ix, iy - 1, 1, 1);
       ctx.fillRect(ix + 1, iy - 1, 1, 1);
-      
+
       if (Math.sin(b.flapPhase) > 0) {
         // Wings up
         ctx.fillRect(ix - 3, iy - 2, 3, 2);

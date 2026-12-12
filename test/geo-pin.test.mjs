@@ -60,3 +60,23 @@ test("setGeo(null) drops the pin; re-detected geo is cached unmarked", async () 
 	const fresh = new WeatherClient({});
 	assert.equal(fresh.manualGeo, null);
 });
+
+test("denied GPS preserves a pinned location", async () => {
+  const c = new WeatherClient({ cache: false });
+  const pin = { lat: 38.72, lon: -9.14, city: "Lisbon" };
+  await c.setGeo(pin);
+  c.browserGeo = async () => null;
+  assert.equal(await c.relocate(), null);
+  assert.deepEqual(c.manualGeo, pin);
+});
+
+test("a new pin takes priority over an outstanding GPS request", async () => {
+  const c = new WeatherClient({ cache: false });
+  let resolveGps;
+  c.browserGeo = () => new Promise(resolve => { resolveGps = resolve; });
+  const pending = c.relocate();
+  await c.setGeo({ lat: 50.06, lon: 19.94, city: "Kraków" });
+  resolveGps({ lat: 38.72, lon: -9.14, city: "Lisbon" });
+  assert.equal(await pending, null);
+  assert.equal(c.city(), "Kraków");
+});

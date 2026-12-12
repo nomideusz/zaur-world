@@ -5,15 +5,12 @@ A living ambient sky for any web page, on a single `<canvas>`.
 **~25 kB min+gzip · zero dependencies · no API keys · no build step required.**
 
 Born as a page backdrop; now a small weather product of its own at
-[zaur-world.netlify.app](https://zaur-world.netlify.app), where a pixel dinosaur named Zaur
-walks beneath it.
+[zaur-world.netlify.app](https://zaur-world.netlify.app), where you can enable Zaur in Settings.
 
-**[Live demo](https://zaur-world.netlify.app)** — opens on a clear, unobstructed sky
-with a small toggle in the corner to reveal the controls. Hit **▶ Play 24
-hours** for a 30-second tour through dawn, golden hour, dusk, and the night
-sky, with the hourly forecast riding along beside the clock — or scrub the
-**day strip** along the bottom edge to jump the sky to any of the next 24
-hours. On a VPN, tap **Use my location** so the tour matches your real sky.
+**[Live demo](https://zaur-world.netlify.app)** — choose a place above the
+clock, use **Play day** for a time-lapse or open **Forecast** to scrub
+through the next 24 hours when hourly data is available. The upper-right
+button hides the controls. On a VPN, tap **Use my location** so the tour matches your real sky.
 It installs as a PWA — add it to a home screen and it opens full-screen,
 with the last sky still drawing when there is no network.
 
@@ -26,8 +23,11 @@ with the last sky still drawing when there is no network.
 By default the sky is **enchanted**: every position, phase and forecast is
 real, but the paint is a fairy-tale one — luminous blues, peach dawns,
 rose-and-violet dusks, sapphire nights, white clouds with lavender bellies
-and a sun that shines through them. Pass `realistic: true` for the
-true-to-life palette.
+and a sun that shines through them. Low sunlight spills across the ridges,
+and moonlight fades with the lunar phase and cloud cover. The enchanted
+landscape adds pine stands and a rolling meadow. Pass `realistic: true`
+for the true-to-life palette, or `landscape: false`
+for sky alone.
 
 - **A real day** — sky colors keyed to the visitor's actual sunrise and sunset
   (Open-Meteo), so summer evenings stay light late and winter days end early.
@@ -89,10 +89,12 @@ createWorld(canvas, {
 });
 ```
 
-- **`terrain`** samples elevations in a ~40 km ring around the visitor (one
-  cached Open-Meteo call): plains get low rolling hills, alpine regions get
-  tall jagged ridges with a third distant peak line, and coastlines flatten
-  toward a shimmering sea band.
+- **`terrain`** samples three rings at 4, 15 and 39 km in one cached
+  Open-Meteo request. East-to-west elevation profiles shape three ridges.
+  Several sea-level samples suggest a coast, where the water reflects the
+  sun and moon. The view is illustrative. Vegetation, the snowline and
+  intervening slopes are inferred, and sea-level plains can resemble coasts.
+  Latitude and season also shape the sun's arc without terrain enabled.
 - **`satellites`** polls wheretheiss.at (keyless) every two minutes and,
   when the ISS is genuinely within ~1200 km, plays a bright dot arcing
   across the night sky — the same pass you could walk outside and watch.
@@ -471,7 +473,7 @@ Pass your own `weather` function to make zero network calls.
 See [CHANGELOG.md](./CHANGELOG.md) for version history.
 
 `localStorage` keys used when caching is enabled (default): `zaur-world-geo`,
-`zaur-world-terrain`. Pass `cache: false` to disable persistence.
+`zaur-world-terrain-v2`. Pass `cache: false` to disable persistence.
 
 ## Development
 

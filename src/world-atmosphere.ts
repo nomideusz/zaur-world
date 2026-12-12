@@ -1,3 +1,4 @@
+import { lerpRGB, rgbToCss, type RGB } from "./color.js";
 /** Self-contained atmosphere overlays drawn over the sky gradient. */
 
 import { daylight, horizonGlowStrength } from "./sky-math.js";
@@ -12,14 +13,26 @@ export function drawHorizonGlow(
 ): void {
   const strength = horizonGlowStrength(h) * boost;
   if (strength <= 0.02) return;
-  // A flat band hugging the horizon — real dawn/dusk glow has no bright
-  // center; it's a wash that fades evenly with altitude.
-  const grad = ctx.createLinearGradient(0, height * 0.42, 0, height);
+  const grad = ctx.createLinearGradient(0, height * 0.21, 0, height * 0.73);
   grad.addColorStop(0, "rgba(255, 150, 70, 0)");
-  grad.addColorStop(0.5, `rgba(245, 125, 62, ${(0.1 * strength).toFixed(3)})`);
+  grad.addColorStop(0.5, `rgba(255, 104, 119, ${(0.3 * strength).toFixed(3)})`);
   grad.addColorStop(1, `rgba(255, 150, 70, ${(0.28 * strength).toFixed(3)})`);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
+  // The low sun still lights the air above its last visible position.
+  const t = Math.max(0, Math.min(1, (h - SUN_RISE) / (SUN_SET - SUN_RISE)));
+  ctx.save();
+  ctx.translate(width * (0.08 + t * 0.84), height * 0.58);
+  ctx.scale(Math.max(width * 0.68, height * 0.55), height * 0.48);
+  const bloom = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+  bloom.addColorStop(0, "rgb(255,246,170)");
+  bloom.addColorStop(0.23, "rgba(255,181,86,0.82)");
+  bloom.addColorStop(0.6, "rgba(255,105,85,0.34)");
+  bloom.addColorStop(1, "rgba(255,92,122,0)");
+  ctx.globalAlpha = Math.min(1, strength * 1.45);
+  ctx.fillStyle = bloom;
+  ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
 }
 
 /**
@@ -358,14 +371,14 @@ export function drawGodRays(
   width: number,
   height: number,
   h: number,
-  alpha: number
+  alpha: number,
+  liftRatio = 0.59
 ): void {
   if (alpha < 0.02) return;
   const p = (h - SUN_RISE) / (SUN_SET - SUN_RISE);
   const sunX = width * (0.08 + p * 0.84);
   const riseY = height * 0.68;
-  const topY = height * 0.09;
-  const sunY = riseY - Math.sin(p * Math.PI) * (riseY - topY);
+  const sunY = riseY - Math.sin(p * Math.PI) * height * liftRatio;
   const now = performance.now() / 1000;
 
   const warmth = 1 - Math.abs(p - 0.5) * 2;
@@ -473,16 +486,36 @@ export function drawRainCurtain(
 }
 
 export function drawSeaBand(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number
+  ctx: CanvasRenderingContext2D, width: number, height: number, h: number,
+  sky: RGB, land: RGB, day: number, transmission: number,
+  moonX: number | undefined, moonLight: number, wind: number
 ): void {
-  const t = performance.now() / 1000;
-  const y = height * 0.655;
-  const grad = ctx.createLinearGradient(0, y, 0, y + height * 0.05);
-  const a = 0.1 + 0.03 * Math.sin(t * 0.8);
-  grad.addColorStop(0, `rgba(210, 225, 240, ${a.toFixed(3)})`);
-  grad.addColorStop(1, "rgba(210, 225, 240, 0)");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, y, width, height * 0.05);
+  const y = height * 0.642;
+  const depth = height * 0.18;
+  const water = ctx.createLinearGradient(0, y, 0, y + depth);
+  water.addColorStop(0, rgbToCss(lerpRGB(sky, land, 0.18)));
+  water.addColorStop(0.13, rgbToCss(lerpRGB(sky, [13, 69, 103], 0.35)));
+  water.addColorStop(1, rgbToCss(lerpRGB(land, [9, 43, 76], 0.68)));
+  ctx.save();
+  ctx.fillStyle = water;
+  ctx.fillRect(0, y, width, height - y);
+  const sun = h >= SUN_RISE && h <= SUN_SET;
+  const x = sun ? width * (0.08 + 0.84 * (h - SUN_RISE) / (SUN_SET - SUN_RISE)) : moonX;
+  const light = transmission * (sun ? 0.55 + 0.45 * horizonGlowStrength(h) : moonLight * (1 - day));
+  const t = performance.now() * 0.001;
+  ctx.fillStyle = sun ? "#ffedb9" : "#c2e2ff";
+  // Fine ripples at the horizon, wider broken glints toward the shore.
+  for (let i = 1; i <= 160; i++) {
+    const f = (i / 160) ** 1.6;
+    const wave = Math.sin(i * 83 + t * (1.3 + Math.abs(wind)));
+    const py = y + f * depth;
+    const len = width * (0.005 + 0.034 * f) * (1 + wave * 0.6);
+    ctx.globalAlpha = 0.045 + day * 0.1;
+    ctx.fillRect(width * ((i * 0.618) % 1) + wave * 3, py, len, 0.5 + f);
+    if (x != null && light > 0.01) {
+      ctx.globalAlpha = light * (0.46 + wave * 0.35);
+      ctx.fillRect(x + width * (0.015 + f * 0.055) * Math.sin(i * 17 + wave) - len, py, len * 2, 0.7 + f);
+    }
+  }
+  ctx.restore();
 }

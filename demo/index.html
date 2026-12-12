@@ -15,15 +15,10 @@
 			content="A living ambient sky for any web page — real sunrise and sunset, live weather, seasons, and small delights on a single canvas. Zero dependencies."
 		/>
 		<title>zaur-world — a living ambient sky</title>
-		<link rel="preconnect" href="https://fonts.googleapis.com" />
-		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-		<link
-			href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Syne:wght@600;700;800&display=swap"
-			rel="stylesheet"
-		/>
+
 		<link rel="stylesheet" href="/src/style.css" />
 	</head>
-	<body data-ui="min">
+	<body data-ui="full">
 		<canvas id="sky" aria-hidden="true"></canvas>
 
 		<button
@@ -47,38 +42,6 @@
 		</button>
 
 		<header class="brand">
-			<a class="brand-mark" href="https://www.npmjs.com/package/@nomideusz/zaur-world">
-				<svg
-					class="brand-glyph"
-					viewBox="0 0 40 40"
-					width="36"
-					height="36"
-					aria-hidden="true"
-				>
-					<defs>
-						<linearGradient id="zw-sky" x1="0" y1="0" x2="0" y2="1">
-							<stop offset="0%" stop-color="#7eb6ff" />
-							<stop offset="55%" stop-color="#f4a574" />
-							<stop offset="100%" stop-color="#2a1f3d" />
-						</linearGradient>
-					</defs>
-					<rect width="40" height="40" rx="8" fill="url(#zw-sky)" />
-					<circle cx="28" cy="12" r="5" fill="#fff4e0" />
-					<path
-						d="M0 28 C8 24 14 30 22 27 C28 25 34 28 40 26 L40 40 L0 40 Z"
-						fill="#1a1528"
-						opacity="0.9"
-					/>
-					<path
-						d="M0 32 C10 29 18 34 26 31 C32 29 36 32 40 30 L40 40 L0 40 Z"
-						fill="#0e0c16"
-					/>
-				</svg>
-				<span class="brand-word">
-					<span class="brand-zaur">zaur</span><span class="brand-dot" aria-hidden="true">.</span
-					><span class="brand-world">world</span>
-				</span>
-			</a>
 			<button
 				class="place"
 				id="sky-place"
@@ -108,6 +71,8 @@
 					<button class="btn btn--apply" id="btn-loc-apply" type="button">Go</button>
 				</div>
 				<div class="loc-presets" role="group" aria-label="Place presets">
+					<button type="button" class="chip-btn" data-lat="46.02" data-lon="7.75" data-city="Zermatt">Zermatt</button>
+					<button type="button" class="chip-btn" data-lat="38.72" data-lon="-9.14" data-city="Lisbon">Lisbon</button>
 					<button type="button" class="chip-btn" data-lat="50.06" data-lon="19.94" data-city="Kraków">
 						Kraków
 					</button>
@@ -130,13 +95,14 @@
 
 		<footer class="chrome">
 			<div class="chrome-actions" id="main-actions">
+				<button class="btn" id="forecast-toggle" type="button" aria-controls="daystrip" aria-expanded="false" hidden>Forecast</button>
 				<button
 					class="btn btn--tour"
 					id="btn-tour"
 					type="button"
 					title="Sweep the coming 24 hours — the sky follows your hourly forecast"
 				>
-					Play 24 hours
+					<span aria-hidden="true">▷</span> Play day
 				</button>
 				<button
 					class="btn btn--live"
@@ -145,7 +111,7 @@
 					hidden
 					title="Clear previews and pins — back to your live sky (Esc)"
 				>
-					⨯ Back to live
+					Live
 				</button>
 			</div>
 
@@ -164,12 +130,44 @@
 			</div>
 
 			<details class="tweaks">
-				<summary class="tweaks-trigger">Tweaks</summary>
+				<summary class="tweaks-trigger">Settings</summary>
 
 				<div class="tweaks-panel">
+					<a class="brand-mark" href="https://www.npmjs.com/package/@nomideusz/zaur-world">
+						<svg
+							class="brand-glyph"
+							viewBox="0 0 40 40"
+							width="36"
+							height="36"
+							aria-hidden="true"
+						>
+							<defs>
+								<linearGradient id="zw-sky" x1="0" y1="0" x2="0" y2="1">
+									<stop offset="0%" stop-color="#7eb6ff" />
+									<stop offset="55%" stop-color="#f4a574" />
+									<stop offset="100%" stop-color="#2a1f3d" />
+								</linearGradient>
+							</defs>
+							<rect width="40" height="40" rx="8" fill="url(#zw-sky)" />
+							<circle cx="28" cy="12" r="5" fill="#fff4e0" />
+							<path
+								d="M0 28 C8 24 14 30 22 27 C28 25 34 28 40 26 L40 40 L0 40 Z"
+								fill="#1a1528"
+								opacity="0.9"
+							/>
+							<path
+								d="M0 32 C10 29 18 34 26 31 C32 29 36 32 40 30 L40 40 L0 40 Z"
+								fill="#0e0c16"
+							/>
+						</svg>
+						<span class="brand-word">
+							<span class="brand-zaur">zaur</span><span class="brand-dot" aria-hidden="true">.</span
+							><span class="brand-world">world</span>
+						</span>
+					</a>
 					<div class="chip-grid" role="group" aria-label="Layers">
 						<label class="chip" title="Zaur, the resident pixel dinosaur">
-							<input type="checkbox" id="opt-zaur" checked />
+							<input type="checkbox" id="opt-zaur" />
 							<span>Zaur</span>
 						</label>
 						<label class="chip" title="Horizon from nearby elevations">
@@ -209,7 +207,7 @@
 							<span>Realistic</span>
 						</label>
 						<label class="chip" title="24-hour forecast strip — click an hour to preview it">
-							<input type="checkbox" id="opt-strip" checked />
+							<input type="checkbox" id="opt-strip" />
 							<span>Day strip</span>
 						</label>
 					</div>
@@ -283,13 +281,10 @@
 					<p class="tweaks-status" id="extras-status" aria-live="polite">
 						Live sky — no overrides
 					</p>
-				</div>
-			</details>
-
-			<details class="install">
-				<summary>Install</summary>
-				<pre class="code"><code>npm install @nomideusz/zaur-world</code></pre>
-				<pre class="code"><code>import { createWorld } from "@nomideusz/zaur-world";
+					<details class="install">
+						<summary>Install</summary>
+						<pre class="code"><code>npm install @nomideusz/zaur-world</code></pre>
+						<pre class="code"><code>import { createWorld } from "@nomideusz/zaur-world";
 
 const canvas = document.querySelector("canvas")!;
 const sky = createWorld(canvas, {
@@ -298,13 +293,16 @@ const sky = createWorld(canvas, {
 });
 
 sky.destroy(); // on unmount</code></pre>
+					</details>
+
+					<nav class="links" aria-label="Related links">
+						<a href="https://www.npmjs.com/package/@nomideusz/zaur-world">npm</a>
+						<a href="https://github.com/nomideusz/zaur-world">GitHub</a>
+						<a href="https://zaur.app">zaur.app</a>
+					</nav>
+				</div>
 			</details>
 
-			<nav class="links" aria-label="Related links">
-				<a href="https://www.npmjs.com/package/@nomideusz/zaur-world">npm</a>
-				<a href="https://github.com/nomideusz/zaur-world">GitHub</a>
-				<a href="https://zaur.app">zaur.app</a>
-			</nav>
 		</footer>
 
 		<div class="daystrip" id="daystrip" hidden>

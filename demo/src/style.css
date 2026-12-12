@@ -1476,3 +1476,80 @@ body.has-zaur {
 		animation: none;
 	}
 }
+
+/* Quiet viewfinder. Keep the legibility wash off the central sky. */
+:root {
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+  --font-display: var(--font-sans);
+  --ink: #fffdf6;
+  --ink-muted: rgba(255,253,246,.86);
+  --gutter: clamp(20px, 3.4vw, 56px);
+  --shadow: 0 1px 5px #09152845;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background: radial-gradient(ellipse 500px 285px at 0 0, #06173372, transparent),
+    linear-gradient(transparent 78%, #06112869);
+}
+body[data-ui="min"]::before, body[data-ui="min"] .daystrip {visibility:hidden}
+.brand {display:block; max-width:calc(100vw - 2 * var(--gutter) - 48px)}
+.place {
+  font: 500 .9rem var(--font-sans);
+  letter-spacing:.03em;
+  color:var(--ink);
+  margin:0;
+  border:0;
+}
+.place::after {
+  content:"";
+  display:inline-block;
+  width:6px; height:6px;
+  margin:0 0 4px 11px;
+  border:solid currentColor;
+  border-width:0 1px 1px 0;
+  transform:rotate(45deg);
+}
+.clock {font: 250 clamp(3rem,5vw,5.25rem)/1.12 "Segoe UI Light",var(--font-sans);letter-spacing:-.055em;font-variant-numeric:tabular-nums;margin:5px 0}
+.wx {font-size:.84rem;letter-spacing:.015em;font-weight:400}
+.ui-toggle {border:0;background:#10193222;box-shadow:none;color:white;backdrop-filter:blur(6px)}
+.chrome {gap:1.2rem;z-index:3}
+#main-actions {gap:1.2rem}
+#main-actions .btn, .tweaks-trigger {
+  background:none;
+  border:0;
+  border-radius:0;
+  padding:.55rem 0;
+  min-height:40px;
+  font:500 .84rem var(--font-sans);
+  text-transform:none;
+  letter-spacing:.02em;
+  color:var(--ink-muted);
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  text-shadow:var(--shadow);
+}
+#main-actions .btn:hover, .tweaks-trigger:hover, #main-actions [aria-expanded="true"] {color:white;text-decoration:underline;text-underline-offset:6px}
+#main-actions .btn span {font-size:1.1em;margin-right:.32rem}
+#main-actions #btn-live {color:#ffdcab}
+.tweaks-panel, .loc-pop {border-radius:18px;padding:1rem;background:#0e1b2dd9;max-height:max(8rem,calc(100dvh - 16rem - var(--zaur-lane,0px)));overflow:auto}
+.tweaks-panel .install {display:block}
+.tweaks-panel .links {display:flex}
+.tweaks-panel .brand-mark {margin:0;align-items:center}
+.tweaks-panel .brand-word {font-size:1rem}
+.tweaks-panel .brand-glyph {width:26px;height:26px}
+.daystrip {background:linear-gradient(transparent,#07152988);border:0;backdrop-filter:none;-webkit-backdrop-filter:none;padding-inline:var(--gutter)}
+body:has(.daystrip:not([hidden])) .chrome {bottom:calc(6.6rem + var(--safe-bottom) + var(--zaur-lane,0px))}
+.ds-cell.is-night {background:transparent}
+.ds-time,.daystrip-label,.daystrip-moments .btn-text {color:var(--ink-muted);font-size:.68rem}
+.ds-temp {font-size:.76rem}
+.ds-curve polyline {stroke:rgba(255,199,147,.34)}
+.ds-icon {font-family:"Segoe UI Symbol",sans-serif;font-variant-emoji:text}
+@media (max-width:480px) {
+  .chrome, #main-actions {gap:.85rem}
+  #main-actions .btn, .tweaks-trigger {font-size:.78rem}
+  .wx {font-size:.78rem}
+}

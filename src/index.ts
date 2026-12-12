@@ -389,16 +389,19 @@ export function createWorld(
   let satelliteDemo = opts.satelliteDemo === true;
   let watcher: SatelliteWatcher | null = null;
 
-  const loadTerrain = async (): Promise<void> => {
-    const pinned = runtimeGeo ?? opts.geo;
+  let terrainRequest = 0;
+  const loadTerrain = async (target?: { lat: number; lon: number }): Promise<void> => {
+    const request = ++terrainRequest;
+    const pinned = target ?? runtimeGeo ?? location();
     const g =
       pinned != null
         ? { lat: pinned.lat, lon: pinned.lon }
         : client
           ? await client.whenLocated()
           : location();
-    if (g && terrainEnabled) {
-      terrainProfile = await fetchTerrain(g.lat, g.lon, { cache: opts.cache });
+    if (g && terrainEnabled && request === terrainRequest) {
+      const profile = await fetchTerrain(g.lat, g.lon, { cache: opts.cache });
+      if (request === terrainRequest) terrainProfile = profile;
     }
   };
 
@@ -596,6 +599,7 @@ export function createWorld(
       if (terrainEnabled === enabled) return;
       terrainEnabled = enabled;
       if (!enabled) {
+        terrainRequest++;
         terrainProfile = null;
         return;
       }
@@ -727,23 +731,21 @@ export function createWorld(
     },
     async relocate(): Promise<{ lat: number; lon: number } | null> {
       if (!client) return null;
-      runtimeGeo = undefined;
       const g = await client.relocate();
-      if (g && terrainEnabled) {
-        terrainProfile = await fetchTerrain(g.lat, g.lon, { cache: opts.cache });
-      }
+      if (!g) return null;
+      runtimeGeo = undefined;
+      terrainProfile = null;
+      if (terrainEnabled) await loadTerrain(g);
       publishAtmosphere(true);
       return g;
     },
     async setGeo(geo: GeoLocation | null): Promise<{ lat: number; lon: number } | null> {
       if (!client) return null;
       runtimeGeo = geo;
+      const request = ++terrainRequest;
+      terrainProfile = null;
       const g = await client.setGeo(geo);
-      if (g && terrainEnabled) {
-        terrainProfile = await fetchTerrain(g.lat, g.lon, { cache: opts.cache });
-      } else if (!g) {
-        terrainProfile = null;
-      }
+      if (g && terrainEnabled && request === terrainRequest) await loadTerrain(g);
       publishAtmosphere(true);
       return g;
     },

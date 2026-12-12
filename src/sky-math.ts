@@ -123,3 +123,14 @@ export function clockLagFor(raw: number, lapse: boolean): number {
 	const short = (((raw % DAY_MS) + DAY_MS * 1.5) % DAY_MS) - DAY_MS / 2;
 	return lapse && Math.abs(raw) > DAY_MS / 2 ? short + Math.sign(raw) * DAY_MS : short;
 }
+
+/** Approximate solar-noon altitude, compressed into the visible sky above
+ * the hills. The weather clock still owns sunrise and sunset. */
+export function solarLift(date: Date, latitude?: number | null): number {
+  if (latitude == null || !Number.isFinite(latitude)) return 0.59;
+  const year = date.getFullYear();
+  const day = (Date.UTC(year, date.getMonth(), date.getDate()) - Date.UTC(year, 0, 0)) / 86400000;
+  const declination = 23.44 * Math.sin(2 * Math.PI * (day - 81) / 365.25);
+  const altitude = Math.max(0, 90 - Math.abs(latitude - declination));
+  return 0.59 * Math.sqrt(Math.sin(altitude * Math.PI / 180));
+}

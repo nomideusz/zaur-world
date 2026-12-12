@@ -1,9 +1,7 @@
 import {
 	createWorld,
 	describeWeather,
-	formatAtmosphereCaption,
 	isoInUtcOffset,
-	weatherIcon,
 	type AtmosphereSnapshot,
 	type ForecastHour,
 	type Quality,
@@ -50,6 +48,7 @@ const locPresets = document.querySelectorAll(
 	".loc-presets .chip-btn"
 ) as NodeListOf<HTMLButtonElement>;
 const stripToggle = document.getElementById("opt-strip") as HTMLInputElement;
+const forecastToggle = document.getElementById("forecast-toggle") as HTMLButtonElement;
 const stripEl = document.getElementById("daystrip") as HTMLDivElement;
 const stripCellsEl = document.getElementById("daystrip-cells") as HTMLDivElement;
 const momentGoldenBtn = document.getElementById("btn-moment-golden") as HTMLButtonElement;
@@ -68,11 +67,8 @@ let manualLocation = false;
 let manualGeo: { lat: number; lon: number; city?: string } | null = null;
 
 function updatePlace(a: AtmosphereSnapshot): void {
-	const line = formatAtmosphereCaption(a)
-		.split(" · ")
-		.filter((part) => !/^\d{1,2}:\d{2}$/.test(part))
-		.join(" · ");
-	if (placeBtn.textContent !== line) placeBtn.textContent = line || "Your sky";
+	const line = manualGeo?.city || a.city || "Choose location";
+	if (placeBtn.textContent !== line) placeBtn.textContent = line;
 }
 
 // Shareable scene URLs — apply query params to the controls before mounting.
@@ -86,11 +82,11 @@ if (params.get("birds") === "0") birdsToggle.checked = false;
 if (params.get("bats") === "0") batsToggle.checked = false;
 if (params.get("fly") === "0") firefliesToggle.checked = false;
 if (params.get("real") === "1") realToggle.checked = true;
-if (params.get("strip") === "0") stripToggle.checked = false;
-// Zaur: URL wins, then the visitor's saved choice, default on.
+stripToggle.checked = params.get("strip") === "1";
+// Zaur: URL wins, then the visitor's saved choice, default off.
 if (params.get("zaur") === "0") zaurToggle.checked = false;
 else if (params.get("zaur") === "1") zaurToggle.checked = true;
-else if (localStorage.getItem("zw-zaur") === "0") zaurToggle.checked = false;
+else if (localStorage.getItem("zw-zaur") === "1") zaurToggle.checked = true;
 const wxParam = params.get("wx") ?? (params.get("storm") === "1" ? "storm" : null);
 if (wxParam && ["clear", "rain", "storm", "snow", "fog", "overcast"].includes(wxParam)) {
 	(document.getElementById(`wx-${wxParam}`) as HTMLInputElement).checked = true;
@@ -107,10 +103,10 @@ const eclipseParam = params.get("eclipse");
 if (eclipseParam && ["solar", "lunar"].includes(eclipseParam)) {
 	(document.getElementById(`eclipse-${eclipseParam}`) as HTMLInputElement).checked = true;
 }
-// UI: URL wins, then the visitor's saved choice; default is the minimal view.
+// UI: URL wins, then the visitor's saved choice; default shows the place and clock.
 if (params.get("ui") === "1") document.body.dataset.ui = "full";
 else if (params.get("ui") === "0") document.body.dataset.ui = "min";
-else if (localStorage.getItem("zw-ui") === "full") document.body.dataset.ui = "full";
+else if (localStorage.getItem("zw-ui") === "min") document.body.dataset.ui = "min";
 const latParam = Number(params.get("lat"));
 const lonParam = Number(params.get("lon"));
 const cityParam = params.get("city");
@@ -297,10 +293,10 @@ function updateWx(): void {
 		wxEl.hidden = true;
 		return;
 	}
-	let s = `${weatherIcon(wx)} ${describeWeather(wx.weatherCode, wx.isDay)} · ${Math.round(
+	let s = `${describeWeather(wx.weatherCode, wx.isDay)} · ${Math.round(
 		wx.temperatureC
-	)}°`;
-	if (wx.windSpeed >= 20) s += ` · wind ${Math.round(wx.windSpeed)}`;
+	)}°C`;
+	if (wx.windSpeed >= 20) s += ` · ${Math.round(wx.windSpeed)} km/h`;
 	if (wx.precipProbability != null && wx.precipProbability >= 20) {
 		s += ` · ${Math.round(wx.precipProbability)}% precip`;
 	}
@@ -467,8 +463,10 @@ function buildStripOverlays(track: HTMLDivElement, slots: ForecastHour[]): void 
 /** Rebuild the cells when the forecast window moves; cheap no-op otherwise. */
 function renderStrip(): void {
 	const wanted = stripToggle.checked && selectedWx() === null;
-	const slots = wanted ? stripSlots() : [];
-	if (slots.length < 2) {
+	const slots = selectedWx() === null ? stripSlots() : [];
+	forecastToggle.hidden = slots.length < 2;
+	forecastToggle.setAttribute("aria-expanded", String(wanted && slots.length >= 2));
+	if (!wanted || slots.length < 2) {
 		if (!stripEl.hidden) {
 			stripEl.hidden = true;
 			stripMemo = "";
@@ -633,6 +631,11 @@ stripCellsEl.addEventListener("pointermove", (e) => {
 	}
 });
 
+forecastToggle.addEventListener("click", () => {
+	stripToggle.checked = !stripToggle.checked;
+	stripToggle.dispatchEvent(new Event("change"));
+});
+
 stripToggle.addEventListener("change", () => {
 	if (!stripToggle.checked && scrubHour !== null) clearScrub(true);
 	renderStrip();
@@ -662,7 +665,7 @@ for (const radio of eclipseRadios) {
 
 function syncUrl(): void {
 	const p = new URLSearchParams();
-	if (!zaurToggle.checked) p.set("zaur", "0");
+	p.set("zaur", zaurToggle.checked ? "1" : "0");
 	if (!terrainToggle.checked) p.set("terrain", "0");
 	if (satellitesToggle.checked) {
 		p.set("iss", "1");
@@ -673,7 +676,7 @@ function syncUrl(): void {
 	if (!batsToggle.checked) p.set("bats", "0");
 	if (!firefliesToggle.checked) p.set("fly", "0");
 	if (realToggle.checked) p.set("real", "1");
-	if (!stripToggle.checked) p.set("strip", "0");
+	if (stripToggle.checked) p.set("strip", "1");
 	const wx = selectedWx();
 	if (wx) p.set("wx", wx);
 	const q = selectedQuality();
@@ -681,7 +684,7 @@ function syncUrl(): void {
 	const eclipseMode = selectedEclipse();
 	if (eclipseMode !== "none") p.set("eclipse", eclipseMode);
 	if (scrubHour !== null) p.set("h", String(Math.round(scrubHour * 100) / 100));
-	if (document.body.dataset.ui === "full") p.set("ui", "1");
+	p.set("ui", document.body.dataset.ui === "full" ? "1" : "0");
 	if (manualLocation && manualGeo) {
 		p.set("lat", String(Math.round(manualGeo.lat * 100) / 100));
 		p.set("lon", String(Math.round(manualGeo.lon * 100) / 100));
@@ -773,11 +776,14 @@ async function geocodeCity(
 	}
 }
 
+let pinRequest = 0;
 async function pinLocation(geo: { lat: number; lon: number; city?: string }): Promise<void> {
+	const request = ++pinRequest;
 	locApplyBtn.disabled = true;
 	locHint.textContent = "Updating location…";
 	try {
 		const g = await sky.setGeo(geo);
+		if (request !== pinRequest) return;
 		manualLocation = !!g;
 		manualGeo = g ? { lat: g.lat, lon: g.lon, city: geo.city ?? sky.city() ?? undefined } : null;
 		if (!g) locHint.textContent = "Could not apply that location";
@@ -786,7 +792,7 @@ async function pinLocation(geo: { lat: number; lon: number; city?: string }): Pr
 		syncLocateHint();
 		updateStatus();
 	} finally {
-		locApplyBtn.disabled = false;
+		if (request === pinRequest) locApplyBtn.disabled = false;
 	}
 }
 
@@ -806,6 +812,8 @@ async function searchCity(): Promise<void> {
 }
 
 async function clearManualLocation(): Promise<void> {
+	pinRequest++;
+	locApplyBtn.disabled = false;
 	locClearBtn.hidden = true;
 	locHint.textContent = "Returning to auto location…";
 	manualLocation = false;
@@ -824,14 +832,16 @@ locateBtn.addEventListener("click", async () => {
 	locateBtn.textContent = "Locating…";
 	try {
 		const g = await sky.relocate();
-		manualLocation = false;
-		manualGeo = null;
 		if (g) {
+			pinRequest++;
+			locApplyBtn.disabled = false;
+			manualLocation = false;
+			manualGeo = null;
 			const city = sky.city();
 			locHint.textContent = city ? `Located · ${city}` : "Location updated";
 			updatePlace(sky.atmosphere());
 		} else {
-			locHint.textContent = "Location denied — sky follows the network estimate";
+			locHint.textContent = "Location unavailable. Keeping your current sky.";
 		}
 		syncLocChrome();
 		syncLocateHint();

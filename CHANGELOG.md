@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-12
+
+### Changed
+
+- The default landscape now includes layered meadows and tree lines. Sky colors,
+  cloud edges, moonlight and low sunlight have been reworked. The sun's arc
+  responds to latitude and season. Existing imports and options remain valid.
+- With `terrain: true`, one Open-Meteo request samples three elevation rings.
+  Directional ridges, alpine shading and coastal reflections use this profile.
+  Coastlines, vegetation and snowlines are illustrative. The terrain cache now
+  uses `zaur-world-terrain-v2` and refreshes on first use.
+- The demo opens on the location, local time and conditions. Forecast and Zaur
+  are opt-in. Shared links can request them with `strip=1` and `zaur=1`.
+
+### Fixed
+
+- A denied GPS request keeps the existing location pin and terrain. A newer
+  location selection takes priority over pending GPS and terrain results.
+
 ## [1.9.0] - 2026-11-10
 
 ### Added
