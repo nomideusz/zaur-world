@@ -583,7 +583,8 @@ follow semver — breaking changes require a major version.
 - Phase-accurate moon, golden-hour lit clouds, seasons, fireflies, shooting stars, wet ground
 - Zero runtime dependencies; framework-agnostic API
 
-[Unreleased]: https://github.com/nomideusz/zaur-world/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/nomideusz/zaur-world/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/nomideusz/zaur-world/compare/v2.1.0...v2.1.1
 [2.1.0]: https://github.com/nomideusz/zaur-world/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/nomideusz/zaur-world/releases/tag/v2.0.0
 [0.12.0]: https://github.com/nomideusz/zaur-world/compare/v0.11.0...v0.12.0
