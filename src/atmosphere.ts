@@ -5,7 +5,7 @@ import {
   horizonGlowStrength,
   cloudAlphaFor,
 } from "./sky-math.js";
-import { lunarPhase, meteorRate, SUN_RISE, SUN_SET, warpHour } from "./solar.js";
+import { lunarPhase, meteorRate, polarMargin, SUN_RISE, SUN_SET, warpHour } from "./solar.js";
 
 /** Named sky mood for CSS hooks and share captions. */
 export type AtmosphereMood =
@@ -145,7 +145,12 @@ export function buildAtmosphere(input: {
   const snowCover = groundSnow(wx?.snowDepthCm) ?? input.snowCover ?? 0;
   const localHour =
     date.getHours() + date.getMinutes() / 60 + date.getSeconds() / 3600;
-  const skyHour = warpHour(localHour, wx?.sunriseH ?? null, wx?.sunsetH ?? null);
+  const skyHour = warpHour(
+    localHour,
+    wx?.sunriseH ?? null,
+    wx?.sunsetH ?? null,
+    polarMargin(date, wx?.latitude)
+  );
   const day = daylight(skyHour);
   const precip = wx?.precipitation ?? "none";
   const intensity = wx?.intensity ?? 0;

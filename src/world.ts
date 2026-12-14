@@ -34,6 +34,7 @@ import {
 import {
   SUN_RISE,
   SUN_SET,
+  polarMargin,
   warpHour,
   auroraLatFactor,
   meteorRate,
@@ -792,7 +793,8 @@ export class World {
   private currentHour(wx: WeatherConditions | null, date?: Date): number {
     const d = date ?? this.now();
     const hReal = d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
-    return warpHour(hReal, wx?.sunriseH ?? null, wx?.sunsetH ?? null);
+    const lat = wx?.latitude ?? this.locationFn()?.lat;
+    return warpHour(hReal, wx?.sunriseH ?? null, wx?.sunsetH ?? null, polarMargin(d, lat));
   }
 
   draw(ctx: CanvasRenderingContext2D): void {

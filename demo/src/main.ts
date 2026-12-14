@@ -501,6 +501,8 @@ function buildStripOverlays(track: HTMLDivElement, slots: ForecastHour[]): void 
 		[wx?.sunsetH, "☽", "ds-sunmark--set", "Sunset"],
 	] as const) {
 		if (hourVal == null) continue;
+		// Polar night and midnight sun: nothing rises or sets.
+		if (wx && (wx.sunriseH === wx.sunsetH || wx.sunsetH === 24)) continue;
 		const offset = (hourVal - startH + 24) % 24;
 		if (offset >= hoursShown) continue;
 		const mark = document.createElement("div");

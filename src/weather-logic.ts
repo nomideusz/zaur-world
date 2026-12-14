@@ -234,6 +234,15 @@ function depthCm(metres: number | null | undefined): number | null {
 	return metres != null && Number.isFinite(metres) && metres >= 0 ? metres * 100 : null;
 }
 
+/** Open-Meteo writes polar night as two equal midnights and the midnight sun
+ * as two midnights a day apart: 0/0 and 0/24 here, so the two stay distinct. */
+function sunTimes(rise: string | undefined, set: string | undefined) {
+	const sunriseH = isoToHour(rise);
+	const sunsetH = isoToHour(set);
+	const allDay = sunriseH === 0 && sunsetH === 0 && rise!.slice(0, 10) !== set!.slice(0, 10);
+	return { sunriseH, sunsetH: allDay ? 24 : sunsetH };
+}
+
 export function deriveConditions(
 	c: OpenMeteoCurrent,
 	daily?: OpenMeteoDaily
@@ -248,8 +257,7 @@ export function deriveConditions(
 		isDay: c.is_day !== 0,
 		windSpeed: c.wind_speed_10m ?? 0,
 		temperatureC: c.temperature_2m,
-		sunriseH: isoToHour(daily?.sunrise?.[0]),
-		sunsetH: isoToHour(daily?.sunset?.[0]),
+		...sunTimes(daily?.sunrise?.[0], daily?.sunset?.[0]),
 		weatherCode: c.weather_code,
 		humidity: c.relative_humidity_2m ?? null,
 		cloudCover: c.cloud_cover ?? null,

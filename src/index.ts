@@ -78,6 +78,7 @@ export { fetchTerrain, type TerrainProfile } from "./terrain.js";
 export { SatelliteWatcher, type SatellitePass } from "./satellites.js";
 export {
   warpHour,
+  polarMargin,
   venusState,
   jupiterState,
   lunarPhase,

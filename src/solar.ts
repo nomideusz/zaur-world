@@ -5,19 +5,51 @@ export const SUN_SET = 18.2;
 const MOON_REF_MS = Date.UTC(2000, 0, 6, 18, 14);
 const MOON_SYNODIC_MS = 29.530588 * 86_400_000;
 
+/** The sun's declination in degrees, from the date alone (within about a degree). */
+export function solarDeclination(date: Date): number {
+	const year = date.getFullYear();
+	const day = (Date.UTC(year, date.getMonth(), date.getDate()) - Date.UTC(year, 0, 0)) / 86_400_000;
+	return 23.44 * Math.sin((2 * Math.PI * (day - 81)) / 365.25);
+}
+
+/**
+ * How far the sun stays from the horizon on a day it never crosses it, in
+ * canonical hours (6° of altitude, civil twilight, is one). 0 at the polar
+ * circles: noon there is a sunrise that doesn't come, in Svalbard's December
+ * it is simply dark. 0 as well wherever the sun rises and sets.
+ */
+export function polarMargin(date: Date, latitude: number | null | undefined): number {
+	if (latitude == null || !Number.isFinite(latitude)) return 0;
+	const decl = solarDeclination(date);
+	return Math.max(0, Math.abs(latitude - decl) - 90, Math.abs(latitude + decl) - 90) / 6;
+}
+
 /**
  * Piecewise-linear time warp: real sunrise → SUN_RISE, real sunset →
  * SUN_SET, night stretched/compressed to fill the rest.
+ *
+ * `rise === set` is polar night: no day at all, the sky lightest at noon.
+ * `set - rise === 24` is the midnight sun, lowest at midnight. `margin`
+ * (see polarMargin) keeps both that far from the horizon's colours.
  */
-export function warpHour(h: number, rise: number | null, set: number | null): number {
+export function warpHour(h: number, rise: number | null, set: number | null, margin = 0): number {
 	if (rise == null || set == null) return h;
-	const dayLen = set - rise;
-	if (dayLen < 1 || dayLen > 23) return h;
-	if (h >= rise && h <= set) {
-		return SUN_RISE + ((h - rise) / dayLen) * (SUN_SET - SUN_RISE);
+	if (rise === set) {
+		const night = 24 - SUN_SET + SUN_RISE - 2 * margin;
+		return (SUN_SET + margin + (((h + 12) % 24) / 24) * night) % 24;
+	}
+	if (set - rise === 24) {
+		const day = SUN_SET - SUN_RISE - 2 * margin;
+		return SUN_RISE + margin + (((h - rise + 24) % 24) / 24) * day;
+	}
+	// Near the circles in summer the sun sets after midnight: 00:20 is 24:20.
+	const dayLen = (set - rise + 24) % 24;
+	const sinceRise = (h - rise + 24) % 24;
+	if (sinceRise <= dayLen) {
+		return SUN_RISE + (sinceRise / dayLen) * (SUN_SET - SUN_RISE);
 	}
 	const nightLen = 24 - dayLen;
-	const sinceSet = (h - set + 24) % 24;
+	const sinceSet = sinceRise - dayLen;
 	return (SUN_SET + (sinceSet / nightLen) * (24 - SUN_SET + SUN_RISE)) % 24;
 }
 
@@ -157,8 +189,10 @@ export function sceneHour(
 	sunriseH: number | null,
 	sunsetH: number | null
 ): number {
-	const rise = sunriseH ?? 6.5;
-	const set = sunsetH ?? 19;
+	const polarNight = sunriseH != null && sunriseH === sunsetH;
+	// With no sunrise or sunset, the half hours around noon stand in for them.
+	const rise = polarNight ? 11.5 : (sunriseH ?? 6.5);
+	const set = polarNight ? 12 : (sunsetH ?? 19);
 	switch (scene) {
 		case "dawn":
 			return rise + 0.25;
@@ -167,7 +201,7 @@ export function sceneHour(
 		case "golden":
 			return Math.max(0, set - 0.35);
 		case "dusk":
-			return set + 0.6;
+			return (set + 0.6) % 24;
 		case "night":
 			return 23.5;
 	}

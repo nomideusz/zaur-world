@@ -1,5 +1,5 @@
 import type { WeatherConditions } from "./weather.js";
-import { SUN_RISE, SUN_SET } from "./solar.js";
+import { solarDeclination, SUN_RISE, SUN_SET } from "./solar.js";
 
 export function cloudAlphaFor(wx: WeatherConditions): number {
 	let a = 0;
@@ -128,9 +128,6 @@ export function clockLagFor(raw: number, lapse: boolean): number {
  * the hills. The weather clock still owns sunrise and sunset. */
 export function solarLift(date: Date, latitude?: number | null): number {
   if (latitude == null || !Number.isFinite(latitude)) return 0.59;
-  const year = date.getFullYear();
-  const day = (Date.UTC(year, date.getMonth(), date.getDate()) - Date.UTC(year, 0, 0)) / 86400000;
-  const declination = 23.44 * Math.sin(2 * Math.PI * (day - 81) / 365.25);
-  const altitude = Math.max(0, 90 - Math.abs(latitude - declination));
+  const altitude = Math.max(0, 90 - Math.abs(latitude - solarDeclination(date)));
   return 0.59 * Math.sqrt(Math.sin(altitude * Math.PI / 180));
 }

@@ -39,7 +39,8 @@ export interface WeatherConditions {
   windSpeed: number;
   /** Air temperature °C — drives frost caps and heat haze. */
   temperatureC: number;
-  /** Today's real sunrise/sunset as local decimal hours, null if unknown. */
+  /** Today's real sunrise/sunset as local decimal hours, null if unknown.
+   * Equal in polar night; 24 apart (0 and 24) under the midnight sun. */
   sunriseH: number | null;
   sunsetH: number | null;
   /** Approximate visitor latitude in degrees — drives hemisphere-aware

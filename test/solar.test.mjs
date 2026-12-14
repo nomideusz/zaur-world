@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { warpHour, auroraLatFactor, meteorRate, venusState, jupiterState, lunarPhase, moonPhaseName } from "../dist/solar.js";
+import { warpHour, polarMargin, sceneHour, auroraLatFactor, meteorRate, venusState, jupiterState, lunarPhase, moonPhaseName } from "../dist/solar.js";
+import { daylight } from "../dist/sky-math.js";
 
 describe("warpHour", () => {
 	it("maps real sunrise and sunset onto the canonical window", () => {
@@ -10,6 +11,45 @@ describe("warpHour", () => {
 
 	it("returns the input hour when sun times are unknown", () => {
 		assert.equal(warpHour(12, null, null), 12);
+	});
+
+	it("keeps polar night dark all day, lightest at noon", () => {
+		const december = new Date(2026, 11, 14);
+		for (const lat of [69.65, 78.22, -85]) {
+			const date = lat > 0 ? december : new Date(2026, 5, 21);
+			const m = polarMargin(date, lat);
+			for (let h = 0; h < 24; h += 0.25) {
+				const day = daylight(warpHour(h, 0, 0, m));
+				assert.ok(day <= 0.5 && day <= daylight(warpHour(12, 0, 0, m)) + 1e-9, `${lat} at ${h}`);
+			}
+			assert.equal(daylight(warpHour(0, 0, 0, m)), 0);
+		}
+		// Tromsø still gets a noon twilight; Longyearbyen does not.
+		assert.ok(daylight(warpHour(11.9, 0, 0, polarMargin(december, 69.65))) > 0.1);
+		assert.equal(daylight(warpHour(11.9, 0, 0, polarMargin(december, 78.22))), 0);
+	});
+
+	it("keeps the midnight sun up all day, lowest at midnight", () => {
+		const m = polarMargin(new Date(2026, 5, 21), 78.22);
+		for (let h = 0; h < 24; h += 0.25) assert.equal(daylight(warpHour(h, 0, 24, m)), 1);
+		assert.ok(Math.abs(warpHour(12, 0, 24, m) - 12) < 1e-9);
+	});
+
+	it("follows a sunset after midnight", () => {
+		// Reykjavík in June: up at 02:55, down at 00:04.
+		assert.ok(Math.abs(warpHour(2.92, 2.92, 0.07) - 5.8) < 1e-9);
+		assert.ok(daylight(warpHour(13.5, 2.92, 0.07)) === 1);
+		assert.ok(warpHour(23.9, 2.92, 0.07) < 18.2 && warpHour(1, 2.92, 0.07) > 18.2);
+	});
+
+	it("names a twilight scene where nothing rises", () => {
+		assert.equal(sceneHour("dawn", 0, 0), 11.75);
+		assert.equal(sceneHour("dusk", 0, 0), 12.6);
+	});
+
+	it("needs no margin where the sun rises", () => {
+		assert.equal(polarMargin(new Date(2026, 5, 21), 50), 0);
+		assert.equal(polarMargin(new Date(), null), 0);
 	});
 });
 

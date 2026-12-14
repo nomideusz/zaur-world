@@ -50,6 +50,16 @@ describe("deriveConditions", () => {
 		assert.ok(wx.sunriseH !== null);
 	});
 
+	it("tells polar night from the midnight sun", () => {
+		const current = { temperature_2m: -9, weather_code: 0 };
+		const sun = (sunrise, sunset) => {
+			const wx = deriveConditions(current, { sunrise: [sunrise], sunset: [sunset] });
+			return [wx.sunriseH, wx.sunsetH];
+		};
+		assert.deepEqual(sun("2026-12-14T00:00", "2026-12-14T00:00"), [0, 0]);
+		assert.deepEqual(sun("2026-06-21T00:00", "2026-06-22T00:00"), [0, 24]);
+	});
+
 	it("detects thunderstorms", () => {
 		const wx = deriveConditions({ temperature_2m: 18, weather_code: 95, is_day: 0 });
 		assert.equal(wx.thunder, true);

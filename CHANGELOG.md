@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-14
+
+### Fixed
+
+- Polar night is dark. Open-Meteo marks it with two equal midnights, which were
+  read as missing sun times, so December in Svalbard had ordinary daylight. Noon
+  is now a twilight whose depth follows latitude and date, and under the
+  midnight sun it stays light (`sunriseH` 0, `sunsetH` 24).
+- A sunset after midnight, as in June in Reykjavík, is followed instead of being
+  replaced with a default day. So are days shorter than one hour.
+
 ## [2.1.0] - 2026-12-12
 
 ### Added

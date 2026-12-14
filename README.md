@@ -30,7 +30,9 @@ for the true-to-life palette, or `landscape: false`
 for sky alone.
 
 - **A real day** — sky colors keyed to the visitor's actual sunrise and sunset
-  (Open-Meteo), so summer evenings stay light late and winter days end early.
+  (Open-Meteo), so summer evenings stay light late and winter days end early. In polar
+  night the sun stays down and noon is a twilight, deeper the further north;
+  under the midnight sun it never gets dark.
   Sun arcs by day. The moon shows its real phase and near-side maria and
   keeps its real hours — a full moon rising at sunset, a quarter moon pale
   in the daytime sky — its lit limb turned toward the sun. At clear dusk
@@ -378,7 +380,8 @@ createWorld(canvas, {
     windSpeed: 18,         // km/h
     temperatureC: 21,
     latitude: 50.1,        // optional; flips seasons south of the equator
-    sunriseH: 4.5,         // local decimal hours, null = built-in defaults
+    sunriseH: 4.5,         // local decimal hours, null = built-in defaults;
+                           // equal = polar night, 0 and 24 = midnight sun
     sunsetH: 21.0,
   }),
 });
